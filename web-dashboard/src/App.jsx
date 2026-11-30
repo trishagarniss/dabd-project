@@ -1,13 +1,19 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity, ArrowRight, ArrowUp, ChevronRight, Clock, Cpu, Database, Download,
-  Gauge, Globe, History, Info, Layers, MapPin, Plane, RefreshCw, Route, Search,
-  ShieldCheck, Sparkles, Timer, Wind, X,
+  Gauge, Globe, History, Info, Layers, MapPin, Minus, Plane, Plus, RefreshCw, Route, Search,
+  ShieldCheck, Sparkles, Timer, X,
 } from 'lucide-react'
 import L from 'leaflet'
-import { MapContainer, TileLayer, useMap } from 'react-leaflet'
+import { MapContainer, TileLayer, ZoomControl, useMap } from 'react-leaflet'
 
 const API_BASE = 'http://localhost:8000/api/v1'
+const SERVICE_LINKS = [
+  { label: 'Prometheus', href: 'http://localhost:9090/targets', hint: 'Target scrape aktif' },
+  { label: 'Grafana', href: 'http://localhost:3000/', hint: 'Dashboard visual metrik' },
+  { label: 'API docs', href: 'http://localhost:8000/docs', hint: 'Swagger OpenAPI' },
+  { label: 'Metrik', href: `${API_BASE}/metrics`, hint: 'Endpoint metrik Prometheus' },
+]
 const DEMO_KEYS = {
   viewer: 'demo-viewer-key',
   operator: 'demo-operator-key',
@@ -21,6 +27,15 @@ const num = (value, digits = 0) => {
 }
 
 const MAX_MARKERS = 250
+
+const haversineKm = (lat1, lon1, lat2, lon2) => {
+  const toRad = (v) => v * Math.PI / 180
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+}
 
 const downloadCsv = (rows, columns, filename) => {
   const escape = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
@@ -237,6 +252,33 @@ function Panel({ title, kicker, action, children, className = '' }) {
   )
 }
 
+function FloatCard({ title, kicker, action, className = '', compact = false, open = true, onToggle, toggleSide = 'right', children }) {
+  const toggle = (
+    <button type="button" className="float-toggle" onClick={onToggle}
+      aria-expanded={open}
+      aria-label={open ? `Minimalkan ${title}` : `Buka ${title}`}
+      title={open ? 'Minimalkan' : 'Buka'}>
+      {open ? <Minus size={12} /> : <Plus size={12} />}
+    </button>
+  )
+  return (
+    <section className={`float-card ${compact ? 'float-card-compact' : ''} ${open ? '' : 'float-card-collapsed'} ${className}`}>
+      <div className="float-card-head">
+        {toggleSide === 'left' && <span className="float-card-toggle-left">{toggle}</span>}
+        <div className="float-card-text">
+          {kicker && <p className="kicker">{kicker}</p>}
+          <h2 className="float-card-title">{title}</h2>
+        </div>
+        <div className="float-card-actions">
+          {action}
+          {toggleSide !== 'left' && toggle}
+        </div>
+      </div>
+      {open && <div className="float-card-body">{children}</div>}
+    </section>
+  )
+}
+
 function Stat({ icon: Icon, label, value, unit, hint }) {
   return (
     <div className="stat">
@@ -298,54 +340,248 @@ function LiveMap({ flights, total, freshness, selected, onSelect }) {
   )
 
   return (
-    <Panel
-      kicker="Pemantauan langsung"
-      title="Ruang udara"
-      action={<span className="badge badge-live"><StatusDot /> OPENSKY · 30 DETIK</span>}
-      className="map-card"
-    >
-      <div className="map-wrap">
-        <MapContainer center={[1, 110]} zoom={3} minZoom={2} scrollWheelZoom className="ops-map">
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <AircraftLayer flights={flights} selected={selected} onSelect={onSelect} />
-          <FocusController focused={focused} />
-        </MapContainer>
+    <div className="live-map-canvas">
+      <MapContainer center={[1, 110]} zoom={3} minZoom={2} scrollWheelZoom
+        zoomControl={false} className="ops-map">
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        <AircraftLayer flights={flights} selected={selected} onSelect={onSelect} />
+        <FocusController focused={focused} />
+        <ZoomControl position="bottomleft" />
+      </MapContainer>
 
-        {!flights.length && (
-          <div className="map-empty">
-            <p className="map-empty-title">Menunggu data live</p>
-            <p className="map-empty-sub">Pastikan producer OpenSky dan API berjalan.</p>
-          </div>
-        )}
-
-        <div className="map-legend">
-          <span className="badge"><MapPin size={11} /> Seluruh dunia</span>
-          <span className="badge"><Clock size={11} /> {freshness ? `${freshness} lalu` : 'sinkronisasi…'}</span>
-          <span className="badge badge-count">{num(flights.length)} dari {num(total)} pesawat ditampilkan</span>
+      {!flights.length && (
+        <div className="map-empty">
+          <p className="map-empty-title">Menunggu data live</p>
+          <p className="map-empty-sub">Pastikan producer OpenSky dan API berjalan.</p>
         </div>
+      )}
+
+      <div className="live-reticle" aria-hidden="true" />
+      <div className="map-legend">
+        <span className="badge badge-live"><StatusDot /> OPENSKY · STATE TERAKHIR</span>
+        <span className="badge"><Clock size={11} /> {freshness ? `${freshness} lalu` : 'sinkronisasi…'}</span>
+        <span className="badge badge-count">{num(flights.length)} dari {num(total)} pesawat ditampilkan</span>
       </div>
-    </Panel>
+    </div>
   )
 }
 
-function FlightStrip({ flights, allCount, selected, onSelect }) {
+function LiveFilterRail({ countries, query, setQuery, country, setCountry, status, setStatus,
+  sort, setSort, counts, suggestions, onReset, open, onToggle }) {
+  return (
+    <FloatCard kicker="Kontrol" title="Filter" compact open={open} onToggle={onToggle}
+      className="float-filter" action={<span className="badge mono">{num(counts.filtered)}</span>}>
+        <div className="rail-controls">
+          <div className="rail-field">
+            <span>Cari pesawat</span>
+            <SearchBox value={query} onChange={setQuery}
+              placeholder="Callsign, ICAO24, negara" label="Cari pesawat" suggestions={suggestions} />
+          </div>
+          <label className="rail-field">
+            <span>Negara</span>
+            <select className="select-field" value={country} onChange={(e) => setCountry(e.target.value)}>
+              <option value="ALL">Semua negara</option>
+              {countries.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <label className="rail-field">
+            <span>Kondisi</span>
+            <select className="select-field" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="ALL">Semua kondisi</option>
+              <option value="air">Perkiraan di udara</option>
+              <option value="ground">Perkiraan di darat</option>
+            </select>
+          </label>
+          <label className="rail-field">
+            <span>Urutkan</span>
+            <select className="select-field" value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="altitude">Ketinggian tertinggi</option>
+              <option value="speed">Kecepatan tertinggi</option>
+            </select>
+          </label>
+        </div>
+        <div className="rail-counts">
+          <div><span>Lolos filter</span><b className="mono">{num(counts.filtered)}</b></div>
+          <div><span>Di udara</span><b className="mono">{num(counts.airborne)}</b></div>
+          <div><span>Negara</span><b className="mono">{num(counts.countries)}</b></div>
+        </div>
+        <p className="rail-note">Kondisi diturunkan dari altitude dan kecepatan state OpenSky, bukan kolom <code>on_ground</code>.</p>
+        <button type="button" className="button button-quiet rail-reset" onClick={onReset}>
+          <RefreshCw size={12} /> Reset filter
+        </button>
+    </FloatCard>
+  )
+}
+
+function LiveTable({ flights, allCount, selected, onSelect, open, onToggle }) {
+  return (
+    <FloatCard kicker="Daftar pesawat" title="Flight strip" compact open={open} onToggle={onToggle}
+      toggleSide="left" className="float-table"
+      action={<span className="badge">{num(flights.length)} dari {num(allCount)}</span>}>
+      <div className="table-wrap live-table-wrap">
+        <table className="data-table live-table">
+          <thead>
+            <tr>
+              <th>Callsign</th><th>ICAO24</th><th>Negara</th><th>Ketinggian</th><th>Kecepatan</th><th>Arah</th>
+            </tr>
+          </thead>
+          <tbody>
+            {flights.map((f) => (
+              <tr key={f.icao24}
+                className={selected === f.icao24 ? 'live-row-active' : ''}
+                tabIndex={0}
+                onClick={() => onSelect(f.icao24)}
+                onKeyDown={onActivate(() => onSelect(f.icao24))}>
+                <td><b className="mono">{f.callsign?.trim() || '—'}</b></td>
+                <td className="mono dim">{f.icao24}</td>
+                <td className="col-country">{f.origin_country || '—'}</td>
+                <td className="mono">{num(f.altitude_m)} m</td>
+                <td className="mono">{num(f.velocity_kmh)} km/j</td>
+                <td className="mono">{Number.isFinite(Number(f.true_track_deg)) ? `${num(f.true_track_deg)}°` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!flights.length && <p className="empty-note">Tidak ada pesawat yang cocok dengan filter ini.</p>}
+      </div>
+      <p className="strip-foot">40 baris teratas dari hasil filter. Klik baris untuk membuka detail pesawat di bawah dan memusatkan peta.</p>
+    </FloatCard>
+  )
+}
+
+function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, onOpenModel, fleet, open, onToggle }) {
+  const nearest = useMemo(() => {
+    const lat = Number(flight?.latitude)
+    const lon = Number(flight?.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
+    return airports
+      .map((a) => ({ ...a, km: haversineKm(lat, lon, Number(a.latitude), Number(a.longitude)) }))
+      .filter((a) => Number.isFinite(a.km))
+      .sort((a, b) => a.km - b.km)[0] || null
+  }, [flight, airports])
+
+  const completeness = useMemo(() => {
+    if (!flight) return { score: 0, filled: 0, total: 8 }
+    const values = [flight.callsign, flight.origin_country, flight.latitude, flight.longitude,
+      flight.altitude_m, flight.velocity_kmh, flight.true_track_deg, flight.last_updated]
+    const filled = values.filter((v) => v !== null && v !== undefined && v !== '').length
+    return { score: Math.round((filled / values.length) * 100), filled, total: values.length }
+  }, [flight])
+
+  const speedPct = useMemo(() => {
+    const max = Math.max(...fleet.map((f) => Number(f.velocity_kmh) || 0), 1)
+    return Math.min(100, Math.round((Number(flight?.velocity_kmh) || 0) / max * 100))
+  }, [flight, fleet])
+
+  const airborne = Number(flight?.altitude_m) > 0 && Number(flight?.velocity_kmh) > 20
+
+  return (
+    <FloatCard kicker="Pesawat dipilih"
+      title={flight ? (flight.callsign?.trim() || flight.icao24) : 'Belum ada pilihan'}
+      compact className="float-detail" open={open} onToggle={onToggle}
+      action={flight ? <span className="badge mono">{flight.icao24}</span> : null}>
+        {!flight ? (
+          <p className="empty-note">Klik baris di flight strip atau pesawat di peta untuk melihat detail.</p>
+        ) : (
+          <div className="detail-body">
+            <div className="detail-hero">
+              <div className="detail-ident">
+                <b>{flight.callsign?.trim() || flight.icao24}</b>
+                <span>{flight.origin_country || 'Asal tidak diketahui'}</span>
+              </div>
+              <span className={`detail-status ${airborne ? 'detail-status-air' : 'detail-status-ground'}`}>
+                <StatusDot tone={airborne ? 'ok' : 'warn'} />
+                {airborne ? 'Perkiraan di udara' : 'Perkiraan di darat'}
+              </span>
+            </div>
+
+            <div className="detail-section">
+              <p className="detail-label">Posisi & bandara terdekat</p>
+              <div className="detail-grid">
+                <div><span>Latitude</span><b className="mono">{num(Number(flight.latitude), 3)}</b></div>
+                <div><span>Longitude</span><b className="mono">{num(Number(flight.longitude), 3)}</b></div>
+                <div><span>Bandara</span><b>{nearest ? `${nearest.iata_code || nearest.icao_code} · ${nearest.name}` : '—'}</b></div>
+                <div><span>Jarak</span><b className="mono">{nearest ? `${num(nearest.km, 1)} km` : '—'}</b></div>
+              </div>
+              <p className="detail-hint">Dari {num(airports.length)} bandara yang dimuat · update {freshness ? `${freshness} lalu` : 'menunggu'}</p>
+            </div>
+
+            <div className="detail-section">
+              <p className="detail-label">Kecepatan & arah</p>
+              <div className="detail-grid">
+                <div><span>Kecepatan</span><b className="mono">{num(flight.velocity_kmh)} km/j</b></div>
+                <div><span>Ketinggian</span><b className="mono">{num(flight.altitude_m)} m</b></div>
+                <div><span>Arah</span><b className="mono">{Number.isFinite(Number(flight.true_track_deg)) ? `${num(flight.true_track_deg)}°` : '—'}</b></div>
+                <div><span>Vertikal</span><b className="mono">{Number.isFinite(Number(flight.vertical_rate_ms)) ? `${num(flight.vertical_rate_ms, 1)} m/s` : '—'}</b></div>
+              </div>
+              <div className="detail-bar"><i style={{ width: `${speedPct}%` }} /></div>
+              <p className="detail-hint">{speedPct}% dari kecepatan tertinggi pada armada terpantau</p>
+            </div>
+
+            <div className="detail-section">
+              <p className="detail-label">Kelengkapan state</p>
+              <div className="detail-model">
+                <b className="mono">{completeness.score}%</b>
+                <span className="detail-hint">{completeness.filled} dari {completeness.total} field terisi</span>
+              </div>
+              <div className="detail-bar"><i style={{ width: `${completeness.score}%` }} /></div>
+            </div>
+
+            <div className="detail-section">
+              <p className="detail-label">Model terkait</p>
+              <div className="detail-model">
+                <div>
+                  <b className="mono">{modelVersion}</b>
+                  <p className="detail-hint">RMSE terbaik {Number.isFinite(bestRmse) ? num(bestRmse, 2) : '—'} menit</p>
+                </div>
+                <button type="button" className="button button-quiet" onClick={onOpenModel}>Buka model</button>
+              </div>
+            </div>
+          </div>
+        )}
+    </FloatCard>
+  )
+}
+
+function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airports,
+  modelVersion, bestRmse, onOpenModel }) {
   const [query, setQuery] = useState('')
+  const [country, setCountry] = useState('ALL')
+  const [status, setStatus] = useState('ALL')
   const [sort, setSort] = useState('altitude')
+  const [panels, setPanels] = useState({ filter: true, stats: true, table: true, detail: true })
+  const togglePanel = (key) => setPanels((current) => ({ ...current, [key]: !current[key] }))
+  const selectFlight = (icao) => {
+    onSelect(icao)
+    if (icao) setPanels((current) => ({ ...current, detail: true }))
+  }
+
+  const countries = useMemo(() => {
+    const counts = new Map()
+    for (const flight of tracks) {
+      const name = flight.origin_country
+      if (name) counts.set(name, (counts.get(name) || 0) + 1)
+    }
+    return ['ALL', ...[...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 30)
+      .map(([name]) => name)]
+  }, [tracks])
 
   const suggestions = useMemo(() => {
     const term = query.trim().toLowerCase()
     const seen = new Set()
     const out = []
-    for (const flight of flights) {
+    for (const flight of tracks) {
       const callsign = String(flight.callsign || '').trim()
-      const country = String(flight.origin_country || '')
+      const origin = String(flight.origin_country || '')
       const icao = String(flight.icao24 || '')
       for (const item of [
-        callsign && { value: callsign, kind: 'Callsign', hint: country },
-        country && { value: country, kind: 'Negara' },
+        callsign && { value: callsign, kind: 'Callsign', hint: origin },
+        origin && { value: origin, kind: 'Negara' },
         icao && { value: icao, kind: 'ICAO24' },
       ]) {
         if (!item || seen.has(`${item.kind}:${item.value}`)) continue
@@ -356,59 +592,97 @@ function FlightStrip({ flights, allCount, selected, onSelect }) {
       }
     }
     return out
-  }, [flights, query])
+  }, [tracks, query])
 
-  const rows = useMemo(() => {
+  const filtered = useMemo(() => {
     const term = query.trim().toLowerCase()
-    const list = flights.filter((f) => !term
-      || String(f.callsign || '').toLowerCase().includes(term)
-      || String(f.icao24 || '').toLowerCase().includes(term)
-      || String(f.origin_country || '').toLowerCase().includes(term))
-    const key = sort === 'speed' ? 'velocity_kmh' : 'altitude_m'
-    return [...list].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0)).slice(0, 40)
-  }, [flights, query, sort])
+    return tracks.filter((f) => {
+      if (term && !String(f.callsign || '').toLowerCase().includes(term)
+        && !String(f.icao24 || '').toLowerCase().includes(term)
+        && !String(f.origin_country || '').toLowerCase().includes(term)) return false
+      if (country !== 'ALL' && f.origin_country !== country) return false
+      const airborne = Number(f.altitude_m) > 0 && Number(f.velocity_kmh) > 20
+      if (status === 'air' && !airborne) return false
+      if (status === 'ground' && airborne) return false
+      return true
+    })
+  }, [tracks, query, country, status])
 
-  const avgSpeed = useMemo(() => {
-    const values = flights.map((f) => Number(f.velocity_kmh)).filter(Number.isFinite)
-    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0
-  }, [flights])
-  const avgAlt = useMemo(() => {
-    const values = flights.map((f) => Number(f.altitude_m)).filter(Number.isFinite)
-    return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0
-  }, [flights])
+  const sorted = useMemo(() => {
+    const key = sort === 'speed' ? 'velocity_kmh' : 'altitude_m'
+    return [...filtered].sort((a, b) => Number(b[key] || 0) - Number(a[key] || 0))
+  }, [filtered, sort])
+
+  const mapFlights = useMemo(() => {
+    const top = sorted.slice(0, MAX_MARKERS)
+    if (selected && !top.some((f) => f.icao24 === selected)) {
+      const chosen = tracks.find((f) => f.icao24 === selected)
+      if (chosen) top.push(chosen)
+    }
+    return top
+  }, [sorted, selected, tracks])
+
+  const stats = useMemo(() => {
+    const mean = (key) => {
+      const values = filtered.map((f) => Number(f[key])).filter(Number.isFinite)
+      return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0
+    }
+    return {
+      speed: Math.round(mean('velocity_kmh')),
+      altitude: Math.round(mean('altitude_m')),
+      airborne: filtered.filter((f) => Number(f.altitude_m) > 0 && Number(f.velocity_kmh) > 20).length,
+      countries: new Set(filtered.map((f) => f.origin_country).filter(Boolean)).size,
+    }
+  }, [filtered])
+
+  const selectedFlight = useMemo(
+    () => tracks.find((f) => f.icao24 === selected) || null,
+    [tracks, selected],
+  )
+
+  const reset = () => {
+    setQuery('')
+    setCountry('ALL')
+    setStatus('ALL')
+    setSort('altitude')
+    onSelect(null)
+  }
 
   return (
-    <Panel kicker="Daftar pesawat" title="Flight strip" action={<span className="badge">40 dari {num(allCount)}</span>}>
-      <div className="strip-tools">
-        <SearchBox value={query} onChange={setQuery}
-          placeholder="Cari callsign, ICAO24, atau negara" label="Cari pesawat"
-          suggestions={suggestions} />
-        <select className="select-field" value={sort} onChange={(e) => setSort(e.target.value)}
-          aria-label="Urutkan pesawat">
-          <option value="altitude">Ketinggian</option>
-          <option value="speed">Kecepatan</option>
-        </select>
+    <div className="live-stage">
+      <LiveMap flights={mapFlights} total={filtered.length} freshness={freshness}
+        selected={selected} onSelect={selectFlight} />
+
+      <div className="live-dock live-left-dock">
+        <LiveTable flights={sorted.slice(0, 40)} allCount={filtered.length}
+          selected={selected} onSelect={selectFlight}
+          open={panels.table} onToggle={() => togglePanel('table')} />
+
+        {selectedFlight && (
+          <AircraftDetail flight={selectedFlight} airports={airports} freshness={freshness}
+            modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={onOpenModel} fleet={tracks}
+            open={panels.detail} onToggle={() => togglePanel('detail')} />
+        )}
       </div>
 
-      <div className="strip-summary">
-        <div><Wind size={12} /> Rata-rata <b className="mono">{num(avgSpeed)}</b> km/jam</div>
-        <div><ArrowUp size={12} /> Rata-rata <b className="mono">{num(avgAlt)}</b> m</div>
-      </div>
+      <div className="live-dock">
+        <LiveFilterRail countries={countries} query={query} setQuery={setQuery}
+          country={country} setCountry={setCountry} status={status} setStatus={setStatus}
+          sort={sort} setSort={setSort} suggestions={suggestions} onReset={reset}
+          counts={{ filtered: filtered.length, airborne: stats.airborne, countries: stats.countries }}
+          open={panels.filter} onToggle={() => togglePanel('filter')} />
 
-      <div className="strip-list">
-        {rows.map((f) => (
-          <button key={f.icao24} type="button"
-            className={`strip-row ${selected === f.icao24 ? 'strip-row-active' : ''}`}
-            onClick={() => onSelect(f.icao24)}>
-            <span className="strip-callsign mono">{f.callsign?.trim() || f.icao24}</span>
-            <span className="strip-country">{f.origin_country || 'asal tidak diketahui'}</span>
-            <span className="strip-metrics mono">{num(f.altitude_m)} m · {num(f.velocity_kmh)} km/j</span>
-          </button>
-        ))}
-        {!rows.length && <p className="empty-note">Tidak ada pesawat yang cocok dengan pencarian.</p>}
+        <FloatCard kicker="Telemetri" title="Live" className="float-stats" compact
+          open={panels.stats} onToggle={() => togglePanel('stats')}>
+          <div className="telemetry-row">
+            <span title={`Dari ${num(allCount)} state aktif`}><Plane size={11} /><b className="mono">{num(filtered.length)}</b><i>pesawat</i></span>
+            <span title="Kecepatan rata-rata hasil filter"><Gauge size={11} /><b className="mono">{num(stats.speed)}</b><i>km/j</i></span>
+            <span title="Ketinggian rata-rata posisi terakhir"><ArrowUp size={11} /><b className="mono">{num(stats.altitude)}</b><i>m</i></span>
+            <span title="Sejak update terakhir"><Clock size={11} /><b className="mono">{freshness || '—'}</b><i>umur data</i></span>
+          </div>
+        </FloatCard>
       </div>
-      <p className="strip-foot">40 teratas dari seluruh pesawat aktif, termasuk yang masih di darat. Cari callsign/negara untuk melihat yang lain.</p>
-    </Panel>
+    </div>
   )
 }
 
@@ -426,6 +700,42 @@ function ServingStrip({ items }) {
         </div>
       ))}
     </section>
+  )
+}
+
+function ObservabilityLinks() {
+  return (
+    <div className="observability-links">
+      {SERVICE_LINKS.map((link) => (
+        <a key={link.label} className="observability-link" href={link.href}
+          target="_blank" rel="noreferrer" title={link.hint}>
+          <span className="observability-dot" />
+          <span className="observability-copy"><b>{link.label}</b><small>{link.hint}</small></span>
+          <span aria-hidden="true">↗</span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+function ServiceFooter() {
+  return (
+    <footer className="service-footer" aria-label="Tautan layanan">
+      <div className="footer-inner">
+        <span className="footer-label">Observability</span>
+        <div className="footer-links">
+          {SERVICE_LINKS.map((link) => (
+            <a key={link.label} className="footer-link" href={link.href}
+              target="_blank" rel="noreferrer" title={link.hint}>
+              <span className="footer-dot" /> {link.label} <span aria-hidden="true">↗</span>
+            </a>
+          ))}
+        </div>
+        <span className="footer-note">
+          Lihat panel <b>Observability</b> di tab Kualitas untuk ringkasan lengkap.
+        </span>
+      </div>
+    </footer>
   )
 }
 
@@ -515,6 +825,7 @@ export default function App() {
   const [airspace, setAirspace] = useState([])
   const [airportCount, setAirportCount] = useState(0)
   const [airportLoaded, setAirportLoaded] = useState(0)
+  const [airportRows, setAirportRows] = useState([])
   const [predictionCount, setPredictionCount] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [apiError, setApiError] = useState('')
@@ -585,6 +896,7 @@ export default function App() {
         const json = await airportRes.json()
         setAirportCount(json.count || 0)
         setAirportLoaded(json.returned || 0)
+        setAirportRows(json.data || [])
       }
       if (predictionRes.ok) {
         const json = await predictionRes.json()
@@ -631,29 +943,6 @@ export default function App() {
     () => liveFlights.filter((f) => Number.isFinite(f.latitude) && Number.isFinite(f.longitude)),
     [liveFlights],
   )
-  const liveStats = useMemo(() => {
-    const mean = (key) => {
-      const values = liveTracks.map((f) => Number(f[key])).filter(Number.isFinite)
-      return values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0
-    }
-    return {
-      speed: Math.round(mean('velocity_kmh')),
-      altitude: Math.round(mean('altitude_m')),
-    }
-  }, [liveTracks])
-
-  const visibleFlights = useMemo(() => {
-    const top = [...liveTracks]
-      .sort((a, b) => Number(b.altitude_m || 0) - Number(a.altitude_m || 0))
-      .slice(0, MAX_MARKERS)
-    // Pesawat yang dipilih dari daftar tetap digambar walau bukan yang tertinggi.
-    if (selectedIcao && !top.some((f) => f.icao24 === selectedIcao)) {
-      const chosen = liveTracks.find((f) => f.icao24 === selectedIcao)
-      if (chosen) top.push(chosen)
-    }
-    return top
-  }, [liveTracks, selectedIcao])
-
   const airports = useMemo(() => {
     const values = new Set(flights.map((f) => f.dest_airport || f.dest).filter(Boolean))
     return ['ALL', ...Array.from(values).slice(0, 40).sort()]
@@ -945,29 +1234,23 @@ export default function App() {
         </div>
       </header>
 
-      <main className="main">
+      <main className={`main ${tab === 'live' ? 'main-live' : ''}`}>
         {apiError && <div className="notice notice-warn">{apiError}</div>}
 
-        <div className="page-heading">
-          <div>
-            <p className="kicker">{heading.kicker}</p>
-            <h1>{heading.title}</h1>
-            <p className="page-sub">{heading.sub}</p>
+        {tab !== 'live' && (
+          <div className="page-heading">
+            <div>
+              <p className="kicker">{heading.kicker}</p>
+              <h1>{heading.title}</h1>
+              <p className="page-sub">{heading.sub}</p>
+            </div>
+            <div className="page-meta">
+              <span className="badge"><span className="meta-label">MODEL</span> {modelVersion}</span>
+              <span className="badge"><span className="meta-label">DATA</span> {freshness ? `${freshness} lalu` : 'menunggu'}</span>
+            </div>
           </div>
-          <div className="page-meta">
-            <span className="badge"><span className="meta-label">MODEL</span> {modelVersion}</span>
-            <span className="badge"><span className="meta-label">DATA</span> {freshness ? `${freshness} lalu` : 'menunggu'}</span>
-          </div>
-        </div>
-
-        {tab === 'live' && (
-          <section className="stat-strip">
-            <Stat icon={Plane} label="Pesawat live" value={num(liveTracks.length)} unit="pesawat" hint="OpenSky · pembaruan 30 detik" />
-            <Stat icon={Gauge} label="Kecepatan rata-rata" value={num(liveStats.speed)} unit="km/j" hint="Seluruh pesawat terdeteksi" />
-            <Stat icon={ArrowUp} label="Ketinggian rata-rata" value={num(liveStats.altitude)} unit="m" hint="Posisi terakhir" />
-            <Stat icon={Clock} label="Umur data" value={freshness || '—'} hint="Sejak update terakhir" />
-          </section>
         )}
+
 
         {tab === 'batch' && (
           <section className="stat-strip">
@@ -979,12 +1262,9 @@ export default function App() {
         )}
 
         {tab === 'live' && (
-          <div className="layout-live">
-            <LiveMap flights={visibleFlights} total={liveTracks.length} freshness={freshness}
-              selected={selectedIcao} onSelect={setSelectedIcao} />
-            <FlightStrip flights={liveTracks} allCount={liveTracks.length}
-              selected={selectedIcao} onSelect={setSelectedIcao} />
-          </div>
+          <LiveWorkspace tracks={liveTracks} allCount={liveTracks.length} freshness={freshness}
+            selected={selectedIcao} onSelect={setSelectedIcao} airports={airportRows}
+            modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={() => setTab('ml')} />
         )}
 
         {tab === 'batch' && (
@@ -1329,37 +1609,17 @@ export default function App() {
         {tab === 'quality' && (
           <div className="stack">
             <div className="grid-two">
-              <Panel kicker="Status layanan" title="API dan model"
-                action={<span className={`badge ${health?.status === 'HEALTHY' ? 'badge-ok' : 'badge-warn'}`}>{health?.status || 'menunggu'}</span>}>
-                <dl className="kv-list">
-                  <div><dt>Model aktif</dt><dd className="mono">{health?.model_version || '—'}</dd></div>
-                  <div><dt>Artefak termuat</dt><dd>{health?.model_loaded ? 'Ya' : 'Tidak'}</dd></div>
-                  <div><dt>Dataset</dt><dd className="mono">{health?.dataset_version || '—'}</dd></div>
-                  <div><dt>Diperiksa</dt><dd className="mono">{health?.timestamp ? new Date(health.timestamp).toLocaleString('id-ID') : '—'}</dd></div>
-                  <div><dt>Run</dt><dd className="mono">{health?.run_id || '—'}</dd></div>
-                </dl>
-              </Panel>
-
-              <Panel kicker="Cakupan" title="Data yang tersaji">
-                <div className="fact-grid">
-                  <div><span>Pesawat live</span><b className="mono">{num(liveTracks.length)}</b></div>
-                  <div><span>Baris BTS · rentang</span><b className="mono">{num(reconciliation?.count)}</b></div>
-                  <div><span>Sampel dimuat</span><b className="mono">{num(flights.length)}</b></div>
-                  <div><span>Umur data</span><b className="mono">{freshness || '—'}</b></div>
-                </div>
-              </Panel>
-            </div>
-
-            <div className="grid-two">
-              <Panel kicker="Observability" title="Kesehatan proses API"
-                action={<code className="serving-endpoint mono">/api/v1/metrics</code>}>
+              <Panel kicker="Observability" title="Prometheus, Grafana, dan API"
+                action={<span className={`badge ${health?.status === 'HEALTHY' ? 'badge-ok' : 'badge-warn'}`}>{health?.status === 'HEALTHY' ? 'TERHUBUNG' : health?.status || 'MENUNGGU'}</span>}>
+                <ObservabilityLinks />
                 <div className="fact-grid">
                   <div><span>CPU</span><b className="mono">{num(metrics?.cpu, 1)}%</b></div>
                   <div><span>Memori</span><b className="mono">{num(metrics?.memory)} MB</b></div>
                   <div><span>Disk bebas</span><b className="mono">{num(metrics?.disk)} MB</b></div>
                   <div><span>Error 403</span><b className="mono">{num(metrics?.errors403)}</b></div>
+                  <div><span>Inference</span><b className="mono">{num(metrics?.inference)}</b></div>
                 </div>
-                <p className="panel-foot">Angka dibaca langsung dari metrik Prometheus proses FastAPI, bukan nilai contoh.</p>
+                <p className="panel-foot">Angka dibaca langsung dari /api/v1/metrics; tautan layanan dibuka di tab baru.</p>
               </Panel>
 
               <Panel kicker="Lineage" title="Run pipeline terakhir"
@@ -1445,21 +1705,12 @@ export default function App() {
           </div>
         )}
 
-        <ServingStrip items={servingItems} />
+        {tab !== 'live' && <ServingStrip items={servingItems} />}
       </main>
 
-      <DetailDrawer detail={detail} onClose={() => setDetail(null)} />
+      {tab !== 'live' && <ServiceFooter />}
 
-      <footer className="footer">
-        <div className="footer-inner">
-          <span><Plane size={12} className="footer-plane" /> Desain Aplikasi Big Data</span>
-          <div className="footer-links">
-            <a href="http://localhost:8000/docs" target="_blank" rel="noreferrer">Dokumentasi API</a>
-            <a href="http://localhost:3000" target="_blank" rel="noreferrer">Grafana</a>
-            <a href="http://localhost:9090" target="_blank" rel="noreferrer">Prometheus</a>
-          </div>
-        </div>
-      </footer>
+      <DetailDrawer detail={detail} onClose={() => setDetail(null)} />
     </div>
   )
 }
