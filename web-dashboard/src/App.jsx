@@ -481,7 +481,7 @@ function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, o
   return (
     <FloatCard kicker="Pesawat dipilih"
       title={flight ? (flight.callsign?.trim() || flight.icao24) : 'Belum ada pilihan'}
-      compact className="float-detail" open={open} onToggle={onToggle}
+      compact className="float-detail" open={open} onToggle={onToggle} toggleSide="left"
       action={flight ? <span className="badge mono">{flight.icao24}</span> : null}>
         {!flight ? (
           <p className="empty-note">Klik baris di flight strip atau pesawat di peta untuk melihat detail.</p>
@@ -1252,6 +1252,8 @@ export default function App() {
         )}
 
 
+        {tab === 'architecture' && <ServingStrip items={servingItems} />}
+
         {tab === 'batch' && (
           <section className="stat-strip">
             <Stat icon={Database} label="Baris terfilter" value={num(stats.total)} unit="baris" hint="Sampel BTS · maks. 200" />
@@ -1617,7 +1619,6 @@ export default function App() {
                   <div><span>Memori</span><b className="mono">{num(metrics?.memory)} MB</b></div>
                   <div><span>Disk bebas</span><b className="mono">{num(metrics?.disk)} MB</b></div>
                   <div><span>Error 403</span><b className="mono">{num(metrics?.errors403)}</b></div>
-                  <div><span>Inference</span><b className="mono">{num(metrics?.inference)}</b></div>
                 </div>
                 <p className="panel-foot">Angka dibaca langsung dari /api/v1/metrics; tautan layanan dibuka di tab baru.</p>
               </Panel>
@@ -1705,10 +1706,7 @@ export default function App() {
           </div>
         )}
 
-        {tab !== 'live' && <ServingStrip items={servingItems} />}
       </main>
-
-      {tab !== 'live' && <ServiceFooter />}
 
       <DetailDrawer detail={detail} onClose={() => setDetail(null)} />
     </div>

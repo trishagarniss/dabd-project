@@ -343,7 +343,6 @@ h1, h2, h3, p { margin: 0; }
 
 .detail-body { padding: 12px 14px 14px; }
 .detail-hero { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
-.detail-hero::after { content: ''; position: absolute; left: 0; bottom: -1px; width: 34px; height: 2px; background: var(--blue); animation: detail-scan 3.4s ease-in-out infinite; }
 @keyframes detail-scan { 0%, 100% { transform: translateX(0); opacity: .5; } 50% { transform: translateX(240px); opacity: 1; } }
 .detail-ident { min-width: 0; }
 .detail-ident b { display: block; font-size: 16px; letter-spacing: -.3px; }
@@ -453,14 +452,14 @@ h1, h2, h3, p { margin: 0; }
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
-.float-table { transition: width .22s ease, box-shadow .22s ease; }
-.float-table.float-card-collapsed {
+.float-table, .float-detail { transition: width .22s ease, box-shadow .22s ease; }
+.float-table.float-card-collapsed, .float-detail.float-card-collapsed {
   align-self: flex-start;
   width: auto;
   min-width: 126px;
   animation: float-pill-in .22s ease both;
 }
-.float-table.float-card-collapsed .float-card-title { font-size: 10px; }
+.float-table.float-card-collapsed .float-card-title, .float-detail.float-card-collapsed .float-card-title { font-size: 10px; }
 @keyframes float-pill-in {
   from { opacity: .6; transform: translateX(-8px); }
   to { opacity: 1; transform: none; }
@@ -532,7 +531,7 @@ h1, h2, h3, p { margin: 0; }
   .live-map-canvas .map-legend { max-width: calc(100% - 80px); }
   .live-dock, .live-left-dock { position: relative; top: auto; right: auto; left: auto; bottom: auto; width: 100%; overflow: visible; margin-top: 10px; }
   .float-detail { max-height: none; }
-  .float-table.float-card-collapsed { align-self: stretch; width: 100%; }
+  .float-table.float-card-collapsed, .float-detail.float-card-collapsed { align-self: stretch; width: 100%; }
   .rail-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rail-controls .rail-field:first-child { grid-column: 1 / -1; }
 }
@@ -673,7 +672,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .flow-caption { padding: 0 16px 12px; color: var(--muted); font-size: 10px; }
 @media (prefers-reduced-motion: reduce) {
-  .flow-node, .flow-packet, .topbar-sky::before, .drawer, .detail-hero::after { animation: none; }
+  .flow-node, .flow-packet, .topbar-sky::before, .drawer { animation: none; }
   .detail-bar > i { transition: none; }
   .flow-packet { opacity: .65; }
   .stat { transition: none; }
@@ -686,7 +685,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Ringkasan serving lintas tab ---------- */
 
-.serving-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+.serving-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; }
 .serving-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid rgba(185, 205, 225, .72); border-radius: 10px; background: rgba(255, 255, 255, .76); backdrop-filter: blur(12px) saturate(140%); -webkit-backdrop-filter: blur(12px) saturate(140%); box-shadow: 0 14px 30px -26px rgba(16, 38, 63, .7), inset 0 1px 0 rgba(255, 255, 255, .82); }
 .serving-icon { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 7px; background: rgba(231, 241, 251, .9); color: var(--blue-deep); }
 .serving-copy { min-width: 0; }
@@ -696,7 +695,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Observability di panel Kualitas ---------- */
 
-.observability-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 11px; }
+.observability-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 14px 16px 0; }
 .observability-link { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px solid rgba(185, 205, 225, .78); border-radius: 9px; background: rgba(255, 255, 255, .82); color: var(--ink-soft); font-size: 11px; }
 .observability-link:hover { border-color: var(--blue); background: #fff; color: var(--blue-deep); text-decoration: none; }
 .observability-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 0 4px rgba(42, 108, 176, .12); }
