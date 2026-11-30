@@ -1,4 +1,4 @@
-"""Batch scheduler service (F-02): runs ingestion + transformation on a documented interval."""
+"""Batch scheduler (F-02/F-11): ingest, transform, then retrain on a documented interval."""
 from __future__ import annotations
 
 import os
@@ -10,6 +10,7 @@ from src.batch.transform import run_transform
 from src.common.config import EVIDENCE_DIR, utcnow_iso
 from src.common.logging_utils import get_logger
 from src.common.metrics import start_metrics_server, write_snapshot
+from src.ml.retrain import run_retrain_pipeline
 
 log = get_logger("batch.scheduler")
 INTERVAL_SEC = int(os.getenv("FDP_BATCH_INTERVAL_SEC", "86400"))
@@ -26,7 +27,15 @@ def run_once() -> dict:
         log.warning("BTS download failed; using cached sample", extra={"status": "WARN", "error": str(exc)})
         ingest_bts_ontime(sample_size=SAMPLE_SIZE, offline=True, mode="scheduled-cached")
     result = run_transform(retry=2)
-    payload = {"started_at": started, "finished_at": utcnow_iso(), "result": result}
+    try:
+        retrain = run_retrain_pipeline()
+    except Exception as exc:
+        # A failed retrain must not fail the batch; the previous champion stays in the registry.
+        log.warning("scheduled retrain failed; keeping previous champion",
+                    extra={"status": "WARN", "job": "retrain", "error": str(exc)})
+        retrain = None
+    payload = {"started_at": started, "finished_at": utcnow_iso(),
+               "result": result, "retrain": retrain}
     write_snapshot("scheduler", payload)
     return payload
 
