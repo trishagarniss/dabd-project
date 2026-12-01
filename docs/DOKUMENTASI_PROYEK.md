@@ -95,7 +95,7 @@ Berikut adalah visualisasi aliran data lengkap dari sumber sampai ke dashboard:
 ## 🔄 3. Penjelasan Alur Kerja Tahap demi Tahap
 
 ### Tahap A: Pengambilan Data (Ingestion)
-1. **Streaming Data**: Script `stream_producer.py` menghubungi OpenSky API setiap 30 detik. Mengambil pesawat yang sedang berada di langit **seluruh dunia** (`FDP_OPENSKY_BBOX=global`); dapat dibatasi ke wilayah tertentu lewat bbox.
+1. **Streaming Data**: Script `stream_producer.py` menghubungi OpenSky API setiap 30 detik dengan autentikasi OAuth2 (`OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET`). Mengambil pesawat yang sedang berada di langit **Indonesia** (`FDP_OPENSKY_BBOX=-11.0,95.0,6.0,141.0`); cakupan dapat diubah lewat bbox atau di-set ke `global`. Klik pesawat di peta menampilkan jejak rute dari endpoint `/flights/{icao24}/track`.
 2. Setiap data pesawat diberi:
    - `event_id`: ID unik turunan hash SHA-256 (`icao24 + timestamp`) agar tidak terjadi duplikasi pesan.
    - `event_time`: Waktu saat pesawat mentransmisikan sinyal.

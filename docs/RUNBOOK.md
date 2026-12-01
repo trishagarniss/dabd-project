@@ -51,14 +51,27 @@ Snapshot Parquet juga dibatasi 5 versi per dataset (`FDP_MAX_SNAPSHOT_VERSIONS`)
 supaya aliran 15 detik tidak membengkakkan `data/silver` dan `data/gold`.
 
 ## Cakupan OpenSky
-Default producer mem-poll **seluruh dunia** (`FDP_OPENSKY_BBOX=global`). Untuk membatasi
-wilayah, set `FDP_OPENSKY_BBOX=lamin,lomin,lamax,lomax` di `.env` lalu
-`docker compose up -d producer`.
-Dashboard meminta semua pesawat aktif (batas API 20.000; 9.025 pada uji global terakhir);
-jumlah sebenarnya mengikuti trafik OpenSky. Catatan: cakupan global menulis sekitar
-5.000 event ke Bronze tiap poll 15 detik, jadi pantau ukuran
-`data/bronze/flight_events_raw.jsonl`. Producer global memakai interval 30 detik
- agar laju ~5.000 event/poll masih bisa dikejar consumer; dashboard tetap refresh 15 detik.
+Producer sekarang mem-poll **Indonesia** saja (`FDP_OPENSKY_BBOX=-11.0,95.0,6.0,141.0`).
+Untuk mengubah wilayah, set `FDP_OPENSKY_BBOX=lamin,lomin,lamax,lomax` di `.env` lalu
+`docker compose up -d --build producer`. Set ke `global` hanya jika cakupan dunia
+benar-benar diperlukan.
+
+Autentikasi memakai `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` dari `.env`
+melalui OAuth2 `client_credentials`; token di-cache dan di-refresh otomatis. Tanpa
+kredensial, collector jatuh ke endpoint anonim yang lebih ketat rate-limitnya.
+
+Dashboard meminta pesawat aktif (batas API 20.000). Jumlah mengikuti trafik OpenSky
+di wilayah bbox. Klik pesawat di peta atau tabel memanggil
+`GET /api/v1/flights/{icao24}/track` untuk menampilkan jejak OpenSky sebagai polyline.
+
+**Catatan penting:** `origin_country` pada state vector OpenSky adalah *negara registrasi*
+pesawat, bukan lokasi saat ini. Pesawat terdaftar Malaysia/Singapura yang terbang di
+wilayah Indonesia tetap muncul; cakupan peta mengikuti bbox geografis, bukan
+kolom `origin_country`.
+
+Data lama dengan cakupan global masih ada di `data/bronze/flight_events_raw.jsonl` dan
+gold mart. Untuk membersihkan tampilan, regenerate mart dari data baru (atau replay
+hanya baris dalam bbox) sebelum mengukur metrik Indonesia.
 
 ## Replay / Backfill
 ```bash

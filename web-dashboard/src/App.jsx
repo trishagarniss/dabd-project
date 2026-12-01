@@ -2,10 +2,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   Activity, ArrowRight, ArrowUp, ChevronRight, Clock, Cpu, Database, Download,
   Gauge, Globe, History, Info, Layers, MapPin, Minus, Plane, Plus, RefreshCw, Route, Search,
-  ShieldCheck, Sparkles, Timer, X,
+  ShieldCheck, SlidersHorizontal, Sparkles, Timer, X,
 } from 'lucide-react'
 import L from 'leaflet'
-import { MapContainer, TileLayer, ZoomControl, useMap } from 'react-leaflet'
+import { MapContainer, Polyline, TileLayer, ZoomControl, useMap } from 'react-leaflet'
 
 const API_BASE = 'http://localhost:8000/api/v1'
 const SERVICE_LINKS = [
@@ -75,6 +75,11 @@ const FLOW_STEPS = [
     meta: 'RBAC · REST · observability',
   },
 ]
+
+// Path ikon Plane dari lucide-react—sama seperti ikon di header—dipakai untuk marker canvas.
+const planeIconPath = new Path2D(
+  'M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z',
+)
 
 // Canvas renderer: ratusan pesawat digambar sekali per frame, bukan marker DOM.
 // Arah mengikuti true_track_deg; tooltip memakai textContent (bukan HTML mentah).
@@ -181,18 +186,19 @@ const FleetLayer = L.Layer.extend({
         ctx.lineWidth = 2
         ctx.stroke()
       }
-      ctx.rotate(((Number.isFinite(heading) ? heading : 0) - 90) * Math.PI / 180)
-      ctx.beginPath()
-      ctx.moveTo(9, 0)
-      ctx.lineTo(-6, 5.5)
-      ctx.lineTo(-3, 0)
-      ctx.lineTo(-6, -5.5)
-      ctx.closePath()
-      ctx.fillStyle = chosen ? '#2a6cb0' : '#1c3a57'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)'
-      ctx.lineWidth = 1
-      ctx.stroke()
+      // Ikon lucide menghadap kanan-atas; geser 45° supaya nol derajat menghadap utara.
+      ctx.rotate(((Number.isFinite(heading) ? heading : 0) - 45) * Math.PI / 180)
+      ctx.scale(0.8, 0.8)
+      ctx.translate(-12, -12)
+      ctx.lineJoin = 'round'
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+      ctx.lineWidth = 3.4
+      ctx.stroke(planeIconPath)
+      ctx.fillStyle = chosen ? '#17466f' : '#2a6cb0'
+      ctx.fill(planeIconPath)
+      ctx.strokeStyle = chosen ? '#17466f' : '#2a6cb0'
+      ctx.lineWidth = 0.8
+      ctx.stroke(planeIconPath)
       ctx.restore()
     }
     this._tooltip.style.display = 'none'
@@ -252,27 +258,34 @@ function Panel({ title, kicker, action, children, className = '' }) {
   )
 }
 
-function FloatCard({ title, kicker, action, className = '', compact = false, open = true, onToggle, toggleSide = 'right', children }) {
+function FloatCard({ title, kicker, action, className = '', compact = false, open = true, onToggle, toggleSide = 'right', collapsedIcon: CollapsedIcon, children }) {
   const toggle = (
     <button type="button" className="float-toggle" onClick={onToggle}
-      aria-expanded={open}
-      aria-label={open ? `Minimalkan ${title}` : `Buka ${title}`}
-      title={open ? 'Minimalkan' : 'Buka'}>
-      {open ? <Minus size={12} /> : <Plus size={12} />}
+      aria-expanded
+      aria-label={`Minimalkan ${title}`} title="Minimalkan">
+      <Minus size={12} />
+    </button>
+  )
+  const reopen = (
+    <button type="button" className="float-toggle float-toggle-icon" onClick={onToggle}
+      aria-expanded={false} aria-label={`Buka ${title}`} title="Buka">
+      {CollapsedIcon ? <CollapsedIcon size={19} className="float-collapsed-icon" /> : <Plus size={16} />}
     </button>
   )
   return (
     <section className={`float-card ${compact ? 'float-card-compact' : ''} ${open ? '' : 'float-card-collapsed'} ${className}`}>
       <div className="float-card-head">
-        {toggleSide === 'left' && <span className="float-card-toggle-left">{toggle}</span>}
-        <div className="float-card-text">
-          {kicker && <p className="kicker">{kicker}</p>}
-          <h2 className="float-card-title">{title}</h2>
-        </div>
-        <div className="float-card-actions">
-          {action}
-          {toggleSide !== 'left' && toggle}
-        </div>
+        {open ? <>
+          {toggleSide === 'left' && <span className="float-card-toggle-left">{toggle}</span>}
+          <div className="float-card-text">
+            {kicker && <p className="kicker">{kicker}</p>}
+            <h2 className="float-card-title">{title}</h2>
+          </div>
+          <div className="float-card-actions">
+            {action}
+            {toggleSide !== 'left' && toggle}
+          </div>
+        </> : <div className="float-collapsed-button">{reopen}</div>}
       </div>
       {open && <div className="float-card-body">{children}</div>}
     </section>
@@ -333,20 +346,32 @@ function SearchBox({ value, onChange, placeholder, label, suggestions = [] }) {
   )
 }
 
-function LiveMap({ flights, total, freshness, selected, onSelect }) {
+function LiveMap({ flights, total, freshness, selected, onSelect, route }) {
   const focused = useMemo(
     () => flights.find((f) => f.icao24 === selected) || null,
     [flights, selected],
   )
+  const routePositions = useMemo(
+    () => (route?.path || [])
+      .map((p) => [Number(p.latitude), Number(p.longitude)])
+      .filter(([lat, lon]) => Number.isFinite(lat) && Number.isFinite(lon)),
+    [route],
+  )
 
   return (
     <div className="live-map-canvas">
-      <MapContainer center={[1, 110]} zoom={3} minZoom={2} scrollWheelZoom
+      <MapContainer center={[-2.5, 118]} zoom={5} minZoom={4} scrollWheelZoom
         zoomControl={false} className="ops-map">
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
+        {routePositions.length > 1 && (
+          <Polyline
+            positions={routePositions}
+            pathOptions={{ color: '#2a6cb0', weight: 3, opacity: 0.8, dashArray: '6 8' }}
+          />
+        )}
         <AircraftLayer flights={flights} selected={selected} onSelect={onSelect} />
         <FocusController focused={focused} />
         <ZoomControl position="bottomleft" />
@@ -354,16 +379,17 @@ function LiveMap({ flights, total, freshness, selected, onSelect }) {
 
       {!flights.length && (
         <div className="map-empty">
-          <p className="map-empty-title">Menunggu data live</p>
+          <p className="map-empty-title">Menunggu data live Indonesia</p>
           <p className="map-empty-sub">Pastikan producer OpenSky dan API berjalan.</p>
         </div>
       )}
 
       <div className="live-reticle" aria-hidden="true" />
       <div className="map-legend">
-        <span className="badge badge-live"><StatusDot /> OPENSKY · STATE TERAKHIR</span>
+        <span className="badge badge-live"><StatusDot /> OPENSKY · INDONESIA</span>
         <span className="badge"><Clock size={11} /> {freshness ? `${freshness} lalu` : 'sinkronisasi…'}</span>
         <span className="badge badge-count">{num(flights.length)} dari {num(total)} pesawat ditampilkan</span>
+        {route?.available && <span className="badge">Rute {num(routePositions.length)} titik</span>}
       </div>
     </div>
   )
@@ -373,7 +399,8 @@ function LiveFilterRail({ countries, query, setQuery, country, setCountry, statu
   sort, setSort, counts, suggestions, onReset, open, onToggle }) {
   return (
     <FloatCard kicker="Kontrol" title="Filter" compact open={open} onToggle={onToggle}
-      className="float-filter" action={<span className="badge mono">{num(counts.filtered)}</span>}>
+      collapsedIcon={SlidersHorizontal} className="float-filter"
+      action={<span className="badge mono">{num(counts.filtered)}</span>}>
         <div className="rail-controls">
           <div className="rail-field">
             <span>Cari pesawat</span>
@@ -419,7 +446,7 @@ function LiveFilterRail({ countries, query, setQuery, country, setCountry, statu
 function LiveTable({ flights, allCount, selected, onSelect, open, onToggle }) {
   return (
     <FloatCard kicker="Daftar pesawat" title="Flight strip" compact open={open} onToggle={onToggle}
-      toggleSide="left" className="float-table"
+      collapsedIcon={Route} toggleSide="left" className="float-table"
       action={<span className="badge">{num(flights.length)} dari {num(allCount)}</span>}>
       <div className="table-wrap live-table-wrap">
         <table className="data-table live-table">
@@ -452,7 +479,7 @@ function LiveTable({ flights, allCount, selected, onSelect, open, onToggle }) {
   )
 }
 
-function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, onOpenModel, fleet, open, onToggle }) {
+function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, onOpenModel, fleet, route, routeLoading, open, onToggle }) {
   const nearest = useMemo(() => {
     const lat = Number(flight?.latitude)
     const lon = Number(flight?.longitude)
@@ -482,6 +509,7 @@ function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, o
     <FloatCard kicker="Pesawat dipilih"
       title={flight ? (flight.callsign?.trim() || flight.icao24) : 'Belum ada pilihan'}
       compact className="float-detail" open={open} onToggle={onToggle} toggleSide="left"
+      collapsedIcon={Plane}
       action={flight ? <span className="badge mono">{flight.icao24}</span> : null}>
         {!flight ? (
           <p className="empty-note">Klik baris di flight strip atau pesawat di peta untuk melihat detail.</p>
@@ -503,10 +531,25 @@ function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, o
               <div className="detail-grid">
                 <div><span>Latitude</span><b className="mono">{num(Number(flight.latitude), 3)}</b></div>
                 <div><span>Longitude</span><b className="mono">{num(Number(flight.longitude), 3)}</b></div>
-                <div><span>Bandara</span><b>{nearest ? `${nearest.iata_code || nearest.icao_code} · ${nearest.name}` : '—'}</b></div>
-                <div><span>Jarak</span><b className="mono">{nearest ? `${num(nearest.km, 1)} km` : '—'}</b></div>
+                <div><span>Bandara</span><b>{nearest ? `${nearest.iata_code || nearest.icao_code} · ${nearest.name}` : '-'}</b></div>
+                <div><span>Jarak</span><b className="mono">{nearest ? `${num(nearest.km, 1)} km` : '-'}</b></div>
               </div>
               <p className="detail-hint">Dari {num(airports.length)} bandara yang dimuat · update {freshness ? `${freshness} lalu` : 'menunggu'}</p>
+            </div>
+
+            <div className="detail-section">
+              <p className="detail-label">Rute / jejak penerbangan</p>
+              <div className="detail-grid">
+                <div><span>Status rute</span><b>{routeLoading ? 'Memuat…' : (route?.available ? 'Tersedia' : 'Belum tersedia')}</b></div>
+                <div><span>Titik jejak</span><b className="mono">{route?.path?.length ? num(route.path.length) : '—'}</b></div>
+                <div><span>Mulai jejak</span><b className="mono">{route?.startTime ? new Date(route.startTime * 1000).toLocaleTimeString('id-ID') : '—'}</b></div>
+                <div><span>Akhir jejak</span><b className="mono">{route?.endTime ? new Date(route.endTime * 1000).toLocaleTimeString('id-ID') : '—'}</b></div>
+              </div>
+              <p className="detail-hint">
+                {route?.available
+                  ? 'Garis putus-putus biru di peta menunjukkan jejak OpenSky untuk pesawat ini.'
+                  : 'OpenSky tidak selalu menyediakan jejak untuk semua pesawat.'}
+              </p>
             </div>
 
             <div className="detail-section">
@@ -547,7 +590,7 @@ function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, o
 }
 
 function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airports,
-  modelVersion, bestRmse, onOpenModel }) {
+  modelVersion, bestRmse, onOpenModel, selectedTrack, trackLoading }) {
   const [query, setQuery] = useState('')
   const [country, setCountry] = useState('ALL')
   const [status, setStatus] = useState('ALL')
@@ -651,7 +694,7 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
   return (
     <div className="live-stage">
       <LiveMap flights={mapFlights} total={filtered.length} freshness={freshness}
-        selected={selected} onSelect={selectFlight} />
+        selected={selected} onSelect={selectFlight} route={selectedTrack} />
 
       <div className="live-dock live-left-dock">
         <LiveTable flights={sorted.slice(0, 40)} allCount={filtered.length}
@@ -661,6 +704,7 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
         {selectedFlight && (
           <AircraftDetail flight={selectedFlight} airports={airports} freshness={freshness}
             modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={onOpenModel} fleet={tracks}
+            route={selectedTrack} routeLoading={trackLoading}
             open={panels.detail} onToggle={() => togglePanel('detail')} />
         )}
       </div>
@@ -673,7 +717,7 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
           open={panels.filter} onToggle={() => togglePanel('filter')} />
 
         <FloatCard kicker="Telemetri" title="Live" className="float-stats" compact
-          open={panels.stats} onToggle={() => togglePanel('stats')}>
+          collapsedIcon={Activity} open={panels.stats} onToggle={() => togglePanel('stats')}>
           <div className="telemetry-row">
             <span title={`Dari ${num(allCount)} state aktif`}><Plane size={11} /><b className="mono">{num(filtered.length)}</b><i>pesawat</i></span>
             <span title="Kecepatan rata-rata hasil filter"><Gauge size={11} /><b className="mono">{num(stats.speed)}</b><i>km/j</i></span>
@@ -814,6 +858,8 @@ export default function App() {
   const [modelVersion, setModelVersion] = useState('—')
   const [freshness, setFreshness] = useState(null)
   const [selectedIcao, setSelectedIcao] = useState(null)
+  const [selectedTrack, setSelectedTrack] = useState(null)
+  const [trackLoading, setTrackLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [hourMax, setHourMax] = useState(23)
   const [destination, setDestination] = useState('ALL')
@@ -938,6 +984,24 @@ export default function App() {
     const timer = setInterval(fetchData, 15000)
     return () => clearInterval(timer)
   }, [fetchData])
+
+  useEffect(() => {
+    if (!selectedIcao) {
+      setSelectedTrack(null)
+      setTrackLoading(false)
+      return
+    }
+    const controller = new AbortController()
+    setTrackLoading(true)
+    fetch(`${API_BASE}/flights/${encodeURIComponent(selectedIcao)}/track?time=0`, {
+      headers, signal: controller.signal,
+    })
+      .then((res) => res.ok ? res.json() : null)
+      .then((json) => { if (!controller.signal.aborted) setSelectedTrack(json) })
+      .catch((err) => { if (err?.name !== 'AbortError') setSelectedTrack(null) })
+      .finally(() => { if (!controller.signal.aborted) setTrackLoading(false) })
+    return () => controller.abort()
+  }, [selectedIcao, headers])
 
   const liveTracks = useMemo(
     () => liveFlights.filter((f) => Number.isFinite(f.latitude) && Number.isFinite(f.longitude)),
@@ -1266,7 +1330,8 @@ export default function App() {
         {tab === 'live' && (
           <LiveWorkspace tracks={liveTracks} allCount={liveTracks.length} freshness={freshness}
             selected={selectedIcao} onSelect={setSelectedIcao} airports={airportRows}
-            modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={() => setTab('ml')} />
+            modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={() => setTab('ml')}
+            selectedTrack={selectedTrack} trackLoading={trackLoading} />
         )}
 
         {tab === 'batch' && (

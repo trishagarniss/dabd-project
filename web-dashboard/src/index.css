@@ -427,8 +427,7 @@ h1, h2, h3, p { margin: 0; }
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  overflow: visible;
 }
 .live-dock { right: 12px; bottom: 12px; width: 268px; }
 .live-left-dock { left: 12px; bottom: 88px; width: 320px; }
@@ -452,20 +451,119 @@ h1, h2, h3, p { margin: 0; }
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
-.float-table, .float-detail { transition: width .22s ease, box-shadow .22s ease; }
-.float-table.float-card-collapsed, .float-detail.float-card-collapsed {
-  align-self: flex-start;
-  width: auto;
-  min-width: 126px;
-  animation: float-pill-in .22s ease both;
+.float-table, .float-detail, .float-stats, .float-filter {
+  transition: width .22s ease, height .22s ease, border-radius .22s ease, box-shadow .22s ease;
 }
-.float-table.float-card-collapsed .float-card-title, .float-detail.float-card-collapsed .float-card-title { font-size: 10px; }
-@keyframes float-pill-in {
+.float-table.float-card-collapsed,
+.float-detail.float-card-collapsed,
+.float-stats.float-card-collapsed,
+.float-filter.float-card-collapsed {
+  z-index: 720;
+  width: 68px;
+  height: 50px;
+  min-width: 0;
+  border-radius: 0 999px 999px 0;
+}
+.float-table.float-card-collapsed,
+.float-detail.float-card-collapsed {
+  align-self: flex-start;
+  margin-left: -12px;
+  border-left: 0;
+  animation: float-pill-left-in .22s ease both;
+}
+.float-table.float-card-collapsed .float-toggle-icon,
+.float-detail.float-card-collapsed .float-toggle-icon {
+  padding-left: 20px;
+}
+.float-stats.float-card-collapsed,
+.float-filter.float-card-collapsed {
+  align-self: flex-end;
+  margin-right: -12px;
+  border-right: 0;
+  border-radius: 999px 0 0 999px;
+  animation: float-pill-right-in .22s ease both;
+}
+.float-stats.float-card-collapsed .float-toggle-icon,
+.float-filter.float-card-collapsed .float-toggle-icon {
+  padding-left: 20px;
+}
+.float-table.float-card-collapsed .float-card-head,
+.float-detail.float-card-collapsed .float-card-head,
+.float-stats.float-card-collapsed .float-card-head,
+.float-filter.float-card-collapsed .float-card-head {
+  height: 100%;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.float-collapsed-button { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.float-toggle-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  box-shadow: none;
+  color: var(--blue-deep);
+  transition: background .18s ease, color .18s ease;
+}
+.float-toggle-icon:hover { background: rgba(231, 241, 251, .85); color: var(--blue); transform: none; }
+.float-collapsed-icon { color: var(--blue); }
+@keyframes float-pill-left-in {
   from { opacity: .6; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes float-pill-right-in {
+  from { opacity: .6; transform: translateX(8px); }
   to { opacity: 1; transform: none; }
 }
 .float-card-toggle-left { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; }
 .float-card-text { min-width: 0; }
+
+/* Scroll minimalis: batang tipis, tanpa track, thumb muncul saat panel dipakai. */
+.live-dock,
+.live-left-dock,
+.float-detail,
+.table-wrap,
+.suggest-list {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  overscroll-behavior: contain;
+}
+.live-dock:hover,
+.live-left-dock:hover,
+.float-detail:hover,
+.table-wrap:hover,
+.suggest-list:hover {
+  scrollbar-color: rgba(90, 126, 163, .42) transparent;
+}
+.live-dock::-webkit-scrollbar,
+.live-left-dock::-webkit-scrollbar,
+.float-detail::-webkit-scrollbar,
+.table-wrap::-webkit-scrollbar,
+.suggest-list::-webkit-scrollbar { width: 4px; height: 4px; }
+.live-dock::-webkit-scrollbar-track,
+.live-left-dock::-webkit-scrollbar-track,
+.float-detail::-webkit-scrollbar-track,
+.table-wrap::-webkit-scrollbar-track,
+.suggest-list::-webkit-scrollbar-track { background: transparent; }
+.live-dock::-webkit-scrollbar-thumb,
+.live-left-dock::-webkit-scrollbar-thumb,
+.float-detail::-webkit-scrollbar-thumb,
+.table-wrap::-webkit-scrollbar-thumb,
+.suggest-list::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: transparent;
+}
+.live-dock:hover::-webkit-scrollbar-thumb,
+.live-left-dock:hover::-webkit-scrollbar-thumb,
+.float-detail:hover::-webkit-scrollbar-thumb,
+.table-wrap:hover::-webkit-scrollbar-thumb,
+.suggest-list:hover::-webkit-scrollbar-thumb { background: rgba(90, 126, 163, .42); }
 
 .float-card {
   position: relative;
@@ -531,7 +629,14 @@ h1, h2, h3, p { margin: 0; }
   .live-map-canvas .map-legend { max-width: calc(100% - 80px); }
   .live-dock, .live-left-dock { position: relative; top: auto; right: auto; left: auto; bottom: auto; width: 100%; overflow: visible; margin-top: 10px; }
   .float-detail { max-height: none; }
-  .float-table.float-card-collapsed, .float-detail.float-card-collapsed { align-self: stretch; width: 100%; }
+  .float-table.float-card-collapsed, .float-detail.float-card-collapsed,
+  .float-stats.float-card-collapsed, .float-filter.float-card-collapsed {
+    align-self: stretch;
+    margin-left: 0;
+    margin-right: 0;
+    width: auto;
+    animation: none;
+  }
   .rail-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rail-controls .rail-field:first-child { grid-column: 1 / -1; }
 }
