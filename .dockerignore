@@ -1,0 +1,14 @@
+.git
+.env
+.venv
+venv
+__pycache__
+*.py[cod]
+data
+evidence
+logs
+web-dashboard
+tests
+restore_test
+node_modules
+dist

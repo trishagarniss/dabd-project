@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import uuid
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -46,8 +47,31 @@ def _parse_bbox(value: str) -> list[float] | None:
     return parts
 
 
-# Default: Southeast Asia. Set FDP_OPENSKY_BBOX=global for worldwide coverage.
+# Default: Indonesia. Set FDP_OPENSKY_BBOX=global for worldwide coverage.
 OPENSKY_BBOX = _parse_bbox(os.getenv("FDP_OPENSKY_BBOX", "-11.0,95.0,6.0,141.0"))
+INDONESIA_GEOJSON = Path(__file__).resolve().parents[2] / "config" / "indonesia.geojson"
+_INDONESIA_GEOMETRY = None
+
+
+def in_indonesia(latitude: object, longitude: object) -> bool:
+    """Return whether coordinates are inside Indonesia's land polygon."""
+    global _INDONESIA_GEOMETRY
+    try:
+        from shapely.geometry import Point, shape
+    except ImportError as exc:
+        raise RuntimeError("Geofence Indonesia memerlukan paket shapely") from exc
+    if _INDONESIA_GEOMETRY is None:
+        with INDONESIA_GEOJSON.open(encoding="utf-8") as source:
+            _INDONESIA_GEOMETRY = shape(json.load(source)["features"][0]["geometry"])
+    try:
+        point = Point(float(longitude), float(latitude))
+        return _INDONESIA_GEOMETRY.covers(point)
+    except (TypeError, ValueError):
+        return False
+
+
+OPENSKY_CLIENT_ID = os.getenv("OPENSKY_CLIENT_ID", "").strip()
+OPENSKY_CLIENT_SECRET = os.getenv("OPENSKY_CLIENT_SECRET", "").strip()
 
 API_KEYS_FILE = ROOT / ".env"
 AUDIT_LOG = LOG_DIR / "audit.jsonl"
@@ -60,6 +84,17 @@ BTS_URL = (
     "On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2024_1.zip"
 )
 BTS_EXPECTED_SHA256 = "fe089b45523f9d4ac0ccd0e176a543d274e914ee5ae5bd384dbaafc7dc06ebfd"
+
+# Jika bbox None (mode global), semua koordinat dianggap berada dalam cakupan.
+def in_coverage_bbox(latitude: object, longitude: object) -> bool:
+    if OPENSKY_BBOX is None:
+        return True
+    try:
+        lat, lon = float(latitude), float(longitude)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    lamin, lomin, lamax, lomax = OPENSKY_BBOX
+    return lamin <= lat <= lamax and lomin <= lon <= lomax
 
 
 def utcnow_iso() -> str:

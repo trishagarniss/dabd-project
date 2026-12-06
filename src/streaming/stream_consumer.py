@@ -12,12 +12,12 @@ import pandas as pd
 
 from src.common.config import (
     ALLOWED_LATENESS_SEC, BRONZE_DIR, CONSUMER_GROUP, DEDUP_DB, GOLD_DIR,
-    KAFKA_BOOTSTRAP, SILVER_DIR, STATE_DIR, TOPIC_RAW, RUN_ID, utcnow_iso,
+    KAFKA_BOOTSTRAP, SILVER_DIR, STATE_DIR, TOPIC_RAW, RUN_ID, in_indonesia, utcnow_iso,
 )
 from src.common.lineage import record_lineage
 from src.common.logging_utils import get_logger
 from src.common.metrics import count_event, measure_job, set_freshness, set_lag, start_metrics_server
-from src.common.quality import validate_quality_gate
+from src.common.quality import record_stream_quality, validate_quality_gate
 from src.common.storage import append_jsonl, read_jsonl, write_snapshot
 
 log = get_logger("stream.consumer")
@@ -142,6 +142,10 @@ def flush() -> dict[str, int]:
 
     accepted, rejected = _buffer_valid, _buffer_invalid
     _buffer_valid, _buffer_invalid = [], []
+    record_stream_quality(
+        len(accepted), len(rejected),
+        [{"event_id": row.get("event_id"), "reasons": row.get("reasons", [])} for row in rejected[-5:]],
+    )
     with measure_job("stream_flush") as meta:
         if accepted:
             frame = pd.DataFrame(accepted)
@@ -219,7 +223,16 @@ def replay_from_bronze(path: Path | None = None, max_messages: int | None = None
     stats = {"ACCEPTED": 0, "DUPLICATE": 0, "INVALID": 0, "LATE": 0}
     with measure_job("stream_bronze_replay") as meta:
         for event in events:
-            outcome = process_event(event)
+            try:
+                lat, lon = float(event.get("latitude")), float(event.get("longitude"))
+            except (TypeError, ValueError):
+                lat, lon = 999.0, 999.0
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                outcome = process_event(event)
+            elif not in_indonesia(lat, lon):
+                continue
+            else:
+                outcome = process_event(event)
             stats[outcome] = stats.get(outcome, 0) + 1
         flushed = flush()
         meta["rows"] = len(events)

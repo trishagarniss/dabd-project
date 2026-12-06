@@ -1,6 +1,7 @@
 """Versioned Parquet storage with idempotent upsert and snapshot metadata (F-06, F-07)."""
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import shutil
@@ -129,17 +130,23 @@ def append_jsonl(path: Path, records: list[dict] | dict) -> None:
 
 
 def read_jsonl(path: Path) -> list[dict]:
+    """Read JSONL, transparently handling gzip-compressed archives (.gz)."""
     path = Path(path)
     if not path.exists():
-        return []
+        compressed = Path(str(path) + ".gz")
+        if not compressed.exists():
+            return []
+        path = compressed
     rows = []
+    opener = gzip.open if path.suffix == ".gz" else open
     # Multiple processes (API container + local tests) may append concurrently;
     # skip a line that was captured mid-write instead of failing the reader.
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
+    with opener(path, "rt", encoding="utf-8") as fh:  # type: ignore[operator]
+        for line in fh:
+            if not line.strip():
+                continue
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
     return rows

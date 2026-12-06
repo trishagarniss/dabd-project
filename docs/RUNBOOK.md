@@ -51,10 +51,13 @@ Snapshot Parquet juga dibatasi 5 versi per dataset (`FDP_MAX_SNAPSHOT_VERSIONS`)
 supaya aliran 15 detik tidak membengkakkan `data/silver` dan `data/gold`.
 
 ## Cakupan OpenSky
-Producer sekarang mem-poll **Indonesia** saja (`FDP_OPENSKY_BBOX=-11.0,95.0,6.0,141.0`).
-Untuk mengubah wilayah, set `FDP_OPENSKY_BBOX=lamin,lomin,lamax,lomax` di `.env` lalu
-`docker compose up -d --build producer`. Set ke `global` hanya jika cakupan dunia
-benar-benar diperlukan.
+Producer meminta data dalam bounding box (`FDP_OPENSKY_BBOX=-11.0,95.0,6.0,141.0`),
+lalu menyaring posisi dengan polygon daratan Indonesia dari `config/indonesia.geojson`.
+Dengan demikian data baru berisi pesawat yang terdeteksi di dalam polygon itu, tanpa
+melihat negara registrasinya. Data lama dengan cakupan lebih luas tidak berubah otomatis.
+Untuk menerapkan perubahan pada container, jalankan `docker compose up -d --build producer`.
+Ubah bounding box hanya untuk menyesuaikan wilayah permintaan API; geofence Indonesia
+tetap membatasi hasil akhir.
 
 Autentikasi memakai `OPENSKY_CLIENT_ID` / `OPENSKY_CLIENT_SECRET` dari `.env`
 melalui OAuth2 `client_credentials`; token di-cache dan di-refresh otomatis. Tanpa
@@ -66,8 +69,26 @@ di wilayah bbox. Klik pesawat di peta atau tabel memanggil
 
 **Catatan penting:** `origin_country` pada state vector OpenSky adalah *negara registrasi*
 pesawat, bukan lokasi saat ini. Pesawat terdaftar Malaysia/Singapura yang terbang di
-wilayah Indonesia tetap muncul; cakupan peta mengikuti bbox geografis, bukan
-kolom `origin_country`.
+polygon Indonesia tetap muncul; pesawat terdaftar Indonesia di luar polygon tidak.
+
+### Batch historis OpenSky
+Service `opensky-history` mengambil kedatangan dan keberangkatan hari UTC sebelumnya
+di maksimal 30 bandara Indonesia bertipe `large_airport`/`medium_airport`, dipilih dari
+`data/reference/airports_reference.csv`. Data mentah disimpan terpisah di
+`data/bronze/opensky_flights_indonesia.jsonl`. Dua endpoint flight dipanggil per bandara;
+REST hanya menyediakan penerbangan yang sudah direkonstruksi dari hari sebelumnya,
+bukan delay jadwal atau state vector per jam. Job memerlukan OAuth2.
+Jalankan dengan `docker compose up -d --build opensky-history`; cek hasilnya melalui
+`docker compose logs --tail=30 opensky-history`.
+
+### Arsip posisi OpenSky per jam
+Service `opensky-snapshots` mengambil satu `/states/all` bertimestamp dalam satu jam
+terakhir setiap jam, memakai bbox Indonesia lalu polygon geofence, dan menyimpan snapshot
+ke `data/bronze/opensky_states_hourly.jsonl`. Ini mulai membangun histori dari saat job
+aktif; tidak mengisi histori lama. Tab **Arsip posisi** di dashboard menampilkan jumlah
+snapshot, jumlah pesawat tiap snapshot, serta posisi dari snapshot terbaru. Endpoint
+dashboard: `GET /api/v1/flights/snapshots`. Jalankan dengan
+`docker compose up -d --build opensky-snapshots`.
 
 Data lama dengan cakupan global masih ada di `data/bronze/flight_events_raw.jsonl` dan
 gold mart. Untuk membersihkan tampilan, regenerate mart dari data baru (atau replay

@@ -119,6 +119,9 @@ h1, h2, h3, p { margin: 0; }
   left: 50%;
   top: 14px;
   transform: translateX(-50%);
+  max-width: calc(100vw - 520px);
+  overflow-x: auto;
+  scrollbar-width: none;
   display: flex;
   align-items: center;
   gap: 3px;
@@ -256,6 +259,7 @@ h1, h2, h3, p { margin: 0; }
 /* ---------- Ringkasan ---------- */
 
 .stat-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.batch-stat-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .stat { padding: 13px 15px; background: rgba(255, 255, 255, .74); border: 1px solid rgba(185, 205, 225, .72); border-radius: 12px; border-top: 2px solid var(--ink); backdrop-filter: blur(10px) saturate(140%); -webkit-backdrop-filter: blur(10px) saturate(140%); box-shadow: 0 14px 30px -26px rgba(16, 38, 63, .7), inset 0 1px 0 rgba(255, 255, 255, .8); transition: transform .18s ease, box-shadow .18s ease; }
 .stat:hover { transform: translateY(-1px); box-shadow: 0 16px 30px -18px rgba(16, 38, 63, .55); }
 .stat:nth-child(2) { border-top-color: var(--orange); }

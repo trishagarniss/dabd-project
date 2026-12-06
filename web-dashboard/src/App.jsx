@@ -59,8 +59,8 @@ const onActivate = (handler) => (event) => {
 
 const FLOW_STEPS = [
   {
-    icon: Database, title: 'Sumber data', text: 'OpenSky, BTS, dan OurAirports.',
-    meta: '30 detik · batch harian',
+    icon: Database, title: 'Sumber data', text: 'OpenSky global, difilter ke ruang udara Indonesia.',
+    meta: 'polling 30 detik · archive snapshot per jam · riwayat bandara harian',
   },
   {
     icon: Activity, title: 'Ingest', text: 'Redpanda, Bronze JSONL, quality gate, DLQ.',
@@ -657,12 +657,7 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
   }, [filtered, sort])
 
   const mapFlights = useMemo(() => {
-    const top = sorted.slice(0, MAX_MARKERS)
-    if (selected && !top.some((f) => f.icao24 === selected)) {
-      const chosen = tracks.find((f) => f.icao24 === selected)
-      if (chosen) top.push(chosen)
-    }
-    return top
+    return sorted
   }, [sorted, selected, tracks])
 
   const stats = useMemo(() => {
@@ -697,7 +692,7 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
         selected={selected} onSelect={selectFlight} route={selectedTrack} />
 
       <div className="live-dock live-left-dock">
-        <LiveTable flights={sorted.slice(0, 40)} allCount={filtered.length}
+        <LiveTable flights={sorted} allCount={filtered.length}
           selected={selected} onSelect={selectFlight}
           open={panels.table} onToggle={() => togglePanel('table')} />
 
@@ -727,23 +722,6 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
         </FloatCard>
       </div>
     </div>
-  )
-}
-
-function ServingStrip({ items }) {
-  return (
-    <section className="serving-strip" aria-label="Ringkasan serving">
-      {items.map((item) => (
-        <div className="serving-item" key={item.endpoint}>
-          <span className="serving-icon"><item.icon size={14} /></span>
-          <div className="serving-copy">
-            <span>{item.label}</span>
-            <b className="mono">{item.value}</b>
-          </div>
-          <code className="serving-endpoint mono">{item.endpoint}</code>
-        </div>
-      ))}
-    </section>
   )
 }
 
@@ -852,7 +830,9 @@ export default function App() {
   const [tab, setTab] = useState('live')
   const [role, setRole] = useState('operator')
   const [flights, setFlights] = useState([])
+  const [historicalFlights, setHistoricalFlights] = useState([])
   const [liveFlights, setLiveFlights] = useState([])
+  const [snapshotArchive, setSnapshotArchive] = useState({ snapshot_count: 0, snapshots: [], latest_data: [], latest_snapshot: null })
   const [experiments, setExperiments] = useState([])
   const [champion, setChampion] = useState(null)
   const [modelVersion, setModelVersion] = useState('—')
@@ -892,10 +872,11 @@ export default function App() {
   const fetchData = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true)
     try {
-      const [mart, live, exp, healthRes, qualityRes, densityRes, airportRes,
+      const [historyRes, live, snapshotsRes, exp, healthRes, qualityRes, densityRes, airportRes,
         predictionRes, lineageRes, metricsRes] = await Promise.all([
-        fetch(`${API_BASE}/flights/date-range?start=${dateStart}&end=${dateEnd}&limit=200`, { headers }),
+        fetch(`${API_BASE}/flights/opensky-history?limit=10000`, { headers }),
         fetch(`${API_BASE}/flights/active?limit=20000`, { headers }),
+        fetch(`${API_BASE}/flights/snapshots?limit=168`, { headers }),
         fetch(`${API_BASE}/ml/experiments`, { headers }),
         fetch(`${API_BASE}/health`),
         fetch(`${API_BASE}/quality/report`, { headers }),
@@ -905,21 +886,18 @@ export default function App() {
         fetch(`${API_BASE}/lineage/runs?limit=20`, { headers }),
         fetch(`${API_BASE}/metrics`),
       ])
-      if (!mart.ok || !live.ok) {
+      if (!live.ok) {
         setApiError('Data belum tersedia. Pastikan API dan pipeline berjalan.')
       } else {
         setApiError('')
-      }
-      if (mart.ok) {
-        const json = await mart.json()
-        setFlights(json.data || [])
-        setReconciliation(json)
       }
       if (live.ok) {
         const json = await live.json()
         setLiveFlights(json.data || [])
         setFreshness(json.freshness || null)
       }
+      if (historyRes.ok) setHistoricalFlights((await historyRes.json()).data || [])
+      if (snapshotsRes.ok) setSnapshotArchive(await snapshotsRes.json())
       if (exp.ok) {
         const json = await exp.json()
         setExperiments(json.experiments || [])
@@ -976,7 +954,7 @@ export default function App() {
     } finally {
       setRefreshing(false)
     }
-  }, [dateStart, dateEnd, headers])
+  }, [headers])
 
   useEffect(() => {
     // Microtask menjaga setState tidak terjadi sinkron di dalam effect.
@@ -1182,7 +1160,8 @@ export default function App() {
       ['Gagal', num(report.failed_records)],
       ['Peringatan', (report.warnings || []).join(' · ') || '—'],
       ['Cross dataset', (report.cross_dataset_findings || []).join(' · ') || '—'],
-      ['Contoh gagal', (report.failed_examples || []).slice(0, 3).join(' · ') || '—'],
+      ['Contoh gagal', (report.failed_examples || []).slice(0, 3).map((item) => typeof item === 'string'
+        ? item : `${item.event_id || 'record'}: ${(item.reasons || []).join(', ')}`).join(' · ') || '—'],
     ],
   })
 
@@ -1219,23 +1198,10 @@ export default function App() {
     return [...latest.values()]
   }, [quality])
 
-  const topCountries = useMemo(
-    () => [...airspace]
-      .sort((a, b) => Number(b.total_active_flights || 0) - Number(a.total_active_flights || 0))
-      .slice(0, 5),
-    [airspace],
-  )
-
-  const servingItems = useMemo(() => [
-    { icon: Globe, label: 'Negara ruang udara', value: num(airspace.length), endpoint: '/marts/airspace-density' },
-    { icon: MapPin, label: 'Bandara referensi', value: num(airportCount), endpoint: `/marts/airport-dimension · ${num(airportLoaded)} dimuat` },
-    { icon: Cpu, label: 'Prediksi tersimpan', value: num(predictionCount), endpoint: '/ml/predictions' },
-    { icon: ShieldCheck, label: 'Dataset quality gate', value: num(qualityLatest.length), endpoint: '/quality/report' },
-  ], [airspace.length, airportCount, airportLoaded, predictionCount, qualityLatest.length])
-
   const tabs = [
     { id: 'live', label: 'Live', icon: Plane },
-    { id: 'batch', label: 'Data batch', icon: Database },
+    { id: 'snapshots', label: 'Arsip posisi', icon: History },
+    { id: 'batch', label: 'Arsip OpenSky', icon: Database },
     { id: 'ml', label: 'Model', icon: Cpu },
     { id: 'architecture', label: 'Arsitektur', icon: Layers },
     { id: 'quality', label: 'Kualitas', icon: ShieldCheck },
@@ -1243,10 +1209,11 @@ export default function App() {
 
   const heading = {
     live: { kicker: 'Live stream · OpenSky', title: 'Penerbangan langsung', sub: 'Posisi pesawat diperbarui tiap 30 detik dari sumber terbuka.' },
-    batch: { kicker: 'Batch · BTS', title: 'Data penerbangan historis', sub: 'Jelajahi pola delay, kepadatan jam, dan rute tersibuk.' },
+    snapshots: { kicker: 'Arsip per jam · OpenSky', title: 'Riwayat posisi Indonesia', sub: 'Snapshot posisi pesawat yang diarsipkan setiap jam; histori mulai saat job aktif.' },
+    batch: { kicker: 'Batch · OpenSky Indonesia', title: 'Arsip posisi pesawat', sub: 'Jelajahi snapshot historis posisi pesawat yang direkam per jam.' },
     ml: { kicker: 'Machine learning', title: 'Prediksi keterlambatan', sub: 'Bandingkan eksperimen dan uji model juara langsung dari sini.' },
     architecture: { kicker: 'Alur platform', title: 'Dari sumber data ke keputusan', sub: 'Empat lapis pengolahan yang dipakai dashboard ini, dari sumber terbuka sampai layanan.' },
-    quality: { kicker: 'Governance', title: 'Kualitas & kesehatan data', sub: 'Hasil quality gate terakhir dan status layanan yang sedang berjalan.' },
+    quality: { kicker: 'Governance · Indonesia', title: 'Kualitas & kesehatan data', sub: 'Validasi live stream dan arsip OpenSky yang tercakup wilayah Indonesia.' },
   }[tab]
 
   const fieldLabels = {
@@ -1316,16 +1283,56 @@ export default function App() {
         )}
 
 
-        {tab === 'architecture' && <ServingStrip items={servingItems} />}
-
-        {tab === 'batch' && (
-          <section className="stat-strip">
-            <Stat icon={Database} label="Baris terfilter" value={num(stats.total)} unit="baris" hint="Sampel BTS · maks. 200" />
-            <Stat icon={Timer} label="Rata-rata delay" value={num(stats.avgDelay, 1)} unit="mnt" hint="Label asli BTS" />
-            <Stat icon={ShieldCheck} label="Tepat waktu" value={stats.onTime} hint="Delay tiba ≤ 15 menit" />
-            <Stat icon={Route} label="Jarak rute" value={num(stats.avgDistance)} unit="km" hint="Haversine bandara" />
-          </section>
+        {tab === 'snapshots' && (
+          <div className="stack">
+            <section className="stat-strip">
+              <Stat icon={History} label="Snapshot tersimpan" value={num(snapshotArchive.snapshot_count)} unit="jam" hint="Arsip Bronze mulai saat service aktif" />
+              <Stat icon={Plane} label="Pesawat di snapshot terbaru" value={num(snapshotArchive.latest_snapshot?.aircraft_count || 0)} unit="pesawat" hint="Posisi dalam geofence Indonesia" />
+              <Stat icon={Clock} label="Snapshot terbaru" value={snapshotArchive.latest_snapshot?.snapshot_time ? new Date(snapshotArchive.latest_snapshot.snapshot_time).toLocaleString('id-ID') : 'Belum ada'} hint="Waktu UTC dari OpenSky" />
+              <Stat icon={MapPin} label="Cakupan" value="Indonesia" hint="Posisi difilter dengan polygon wilayah" />
+            </section>
+            <Panel kicker="Jumlah state per jam" title="Detail kelengkapan arsip posisi">
+              {snapshotArchive.snapshots.length ? (
+                <>
+                  <div className="table-wrap table-short">
+                    <table className="data-table">
+                      <thead><tr><th>Waktu snapshot (lokal)</th><th>State tersimpan</th><th>Jeda dari sebelumnya</th></tr></thead>
+                      <tbody>{snapshotArchive.snapshots.slice(-48).map((snapshot, index, rows) => {
+                        const previousTime = index > 0 ? Date.parse(rows[index - 1].snapshot_time) : NaN
+                        const currentTime = Date.parse(snapshot.snapshot_time)
+                        const gapHours = Number.isFinite(previousTime) && Number.isFinite(currentTime)
+                          ? Math.max(0, Math.round((currentTime - previousTime) / 3600000) - 1)
+                          : null
+                        return <tr key={`detail-${snapshot.snapshot_id}`}>
+                          <td>{snapshot.snapshot_time ? new Date(snapshot.snapshot_time).toLocaleString('id-ID') : '—'}</td>
+                          <td className="mono">{num(snapshot.aircraft_count)} state</td>
+                          <td>{gapHours === null ? '—' : gapHours === 0 ? 'Tidak ada slot terlewat' : `${num(gapHours)} jam terlewat`}</td>
+                        </tr>
+                      })}</tbody>
+                    </table>
+                  </div>
+                  <p className="panel-foot">Tabel menampilkan maksimal 48 snapshot terbaru. Jumlah state adalah posisi yang berhasil tersimpan pada tiap jam; slot waktu yang hilang ditandai dari jarak antar snapshot.</p>
+                </>
+              ) : <p className="empty-note">Belum ada snapshot. Job mengarsipkan satu snapshot per jam setelah OAuth OpenSky berhasil.</p>}
+            </Panel>
+            <Panel kicker="Cuplikan terbaru" title="Posisi yang tersimpan">
+              {snapshotArchive.latest_data.length ? <div className="table-wrap"><table className="data-table">
+                <thead><tr><th>Callsign</th><th>ICAO24</th><th>Negara registrasi</th><th>Lat</th><th>Lon</th><th>Alt (m)</th><th>Kecepatan (m/s)</th></tr></thead>
+                <tbody>{snapshotArchive.latest_data.map((flight) => <tr key={flight.event_id}>
+                  <td>{flight.callsign || '—'}</td><td className="mono">{flight.icao24}</td><td>{flight.origin_country || '—'}</td>
+                  <td className="mono">{num(flight.latitude, 3)}</td><td className="mono">{num(flight.longitude, 3)}</td>
+                  <td className="mono">{num(flight.baro_altitude)}</td><td className="mono">{num(flight.velocity, 1)}</td>
+                </tr>)}</tbody>
+              </table></div> : <p className="empty-note">Belum ada posisi yang diarsipkan.</p>}
+            </Panel>
+          </div>
         )}
+
+        {tab === 'batch' && <section className="stat-strip batch-stat-strip">
+          <Stat icon={Database} label="Penerbangan historis" value={num(historicalFlights.length)} unit="baris" hint="OpenSky arrivals dan departures" />
+          <Stat icon={Plane} label="Bandara terlibat" value={num(new Set(historicalFlights.map((f) => f.airport_icao)).size)} unit="bandara" hint="Bandara utama Indonesia" />
+          <Stat icon={Clock} label="Tanggal data" value={historicalFlights.at(-1)?.service_date_utc || '—'} hint="Tanggal UTC layanan" />
+        </section>}
 
         {tab === 'live' && (
           <LiveWorkspace tracks={liveTracks} allCount={liveTracks.length} freshness={freshness}
@@ -1334,146 +1341,10 @@ export default function App() {
             selectedTrack={selectedTrack} trackLoading={trackLoading} />
         )}
 
-        {tab === 'batch' && (
-          <div className="stack">
-            <Panel kicker="Eksplorasi" title="Penerbangan historis BTS"
-              action={<div className="panel-actions">
-                <button type="button" className="button button-quiet" onClick={resetBatch}><RefreshCw size={13} /> Reset filter</button>
-                <button type="button" className="button button-quiet" onClick={exportCsv}><Download size={13} /> Ekspor CSV</button>
-              </div>}>
-              <div className="filter-grid">
-                <SearchBox value={searchTerm} onChange={setSearchTerm}
-                  placeholder="Cari ID penerbangan atau tujuan" label="Cari penerbangan"
-                  suggestions={batchSuggestions} />
-                <label className="field">
-                  <span>Jam hingga</span>
-                  <input type="range" min="0" max="23" value={hourMax}
-                    onChange={(e) => setHourMax(Number(e.target.value))} />
-                  <b className="mono">{String(hourMax).padStart(2, '0')}:00</b>
-                </label>
-                <label className="field">
-                  <span>Tujuan</span>
-                  <select className="select-field" value={destination} onChange={(e) => setDestination(e.target.value)}>
-                    {airports.map((code) => <option key={code}>{code}</option>)}
-                  </select>
-                </label>
-                <div className="field date-field">
-                  <span>Rentang tanggal</span>
-                  <div className="date-pair">
-                    <input type="date" value={dateStart} onChange={(e) => setDateStart(e.target.value)} aria-label="Tanggal mulai" />
-                    <ArrowRight size={12} />
-                    <input type="date" value={dateEnd} onChange={(e) => setDateEnd(e.target.value)} aria-label="Tanggal akhir" />
-                  </div>
-                </div>
-              </div>
-              <div className="recon-row">
-                <Globe size={13} />
-                <span>Rekonsiliasi SQL <b className="mono">{dateStart} → {dateEnd}</b> · {num(reconciliation?.count)} baris · rata-rata delay {num(reconciliation?.avg_arr_delay_min, 2)} mnt</span>
-                <span className="recon-extra">Sampel {num(dataCoverage.sample)} baris · {num(dataCoverage.routes)} rute · {num(dataCoverage.carriers)} maskapai · {dataCoverage.min} sampai {dataCoverage.max}</span>
-              </div>
-            </Panel>
-
-            <div className="grid-three">
-              <Panel kicker="Ketepatan" title="Distribusi delay tiba">
-                <div className="bars">
-                  {buckets.map((bucket) => (
-                    <div key={bucket.label} className="bar-row tip clickable" role="button" tabIndex={0}
-                      aria-label={`Lihat detail delay ${bucket.label}`}
-                      data-tip={`${bucket.count} penerbangan · ${bucket.pct}% dari sampel · klik untuk detail`}
-                      onClick={() => openFlightDetail(`Delay tiba ${bucket.label}`,
-                        `${bucket.count} penerbangan · ${bucket.pct}% dari sampel terfilter`,
-                        filteredFlights.filter((f) => bucket.test(Number(f.arr_delay_min))))}
-                      onKeyDown={onActivate(() => openFlightDetail(`Delay tiba ${bucket.label}`,
-                        `${bucket.count} penerbangan · ${bucket.pct}% dari sampel terfilter`,
-                        filteredFlights.filter((f) => bucket.test(Number(f.arr_delay_min)))))}>
-                      <span className="bar-label mono">{bucket.label}</span>
-                      <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(bucket.count ? 3 : 0, bucket.pct)}%`, background: bucket.tone }} /></div>
-                      <span className="bar-value mono">{bucket.count}</span>
-                    </div>
-                  ))}
-                </div>
-                <p className="panel-foot">{num(filteredFlights.length)} penerbangan terfilter · {stats.onTime} tepat waktu · klik batang untuk melihat penerbangannya</p>
-              </Panel>
-
-              <Panel kicker="Kepadatan" title="Penerbangan per jam">
-                <div className="hour-chart">
-                  {hourly.counts.map((count, hour) => {
-                    const open = () => openFlightDetail(`Keberangkatan jam ${String(hour).padStart(2, '0')}.00`,
-                      `${count} penerbangan pada filter ini`,
-                      filteredFlights.filter((f) => Number(f.hour_of_day) === hour))
-                    return (
-                      <div key={hour} className="hour-col tip clickable" role="button" tabIndex={0}
-                        aria-label={`Lihat detail penerbangan jam ${String(hour).padStart(2, '0')}`}
-                        data-tip={`${String(hour).padStart(2, '0')}.00 · ${count} penerbangan · klik untuk detail`}
-                        onClick={open} onKeyDown={onActivate(open)}>
-                        <div className="hour-bar" style={{ height: `${Math.max(count ? 4 : 1, (count / hourly.max) * 100)}%`, background: hour === hourly.peak && count ? '#2a6cb0' : '#a9bfd2' }} />
-                      </div>
-                    )
-                  })}
-                </div>
-                <div className="hour-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
-                <p className="panel-foot">{filteredFlights.length ? `Puncak ${String(hourly.peak).padStart(2, '0')}.00 · ${hourly.counts[hourly.peak]} penerbangan` : 'Belum ada data pada filter ini'}</p>
-              </Panel>
-
-              <Panel kicker="Tujuan" title="Rute tersibuk">
-                <div className="route-list">
-                  {topRoutes.map((route) => {
-                    const open = () => openFlightDetail(`Rute tujuan ${route.code}`,
-                      `${route.count} penerbangan · rata-rata delay ${num(route.avg, 1)} mnt`,
-                      filteredFlights.filter((f) => (f.dest_airport || f.dest) === route.code))
-                    return (
-                    <div key={route.code} className="route-row tip clickable" role="button" tabIndex={0}
-                      aria-label={`Lihat detail rute ${route.code}`}
-                      data-tip={`${route.count} penerbangan · rata-rata delay ${num(route.avg, 1)} mnt · klik untuk detail`}
-                      onClick={open} onKeyDown={onActivate(open)}>
-                      <span className="route-code mono">{route.code}</span>
-                      <div className="route-main">
-                        <div className="route-meta"><span>{route.count} penerbangan</span>
-                          <b className="mono" style={{ color: route.avg > 15 ? '#9a5b12' : '#147a5b' }}>{num(route.avg, 1)} mnt</b></div>
-                        <div className="bar-track"><div className="bar-fill" style={{ width: `${(route.count / (topRoutes[0]?.count || 1)) * 100}%` }} /></div>
-                      </div>
-                    </div>
-                    )
-                  })}
-                  {!topRoutes.length && <p className="empty-note">Belum ada rute pada filter ini.</p>}
-                </div>
-                <p className="panel-foot">Klik rute untuk melihat penerbangan yang menyusunnya.</p>
-              </Panel>
-            </div>
-
-            <Panel kicker="Detail" title="Data penerbangan"
-              action={<span className="badge">{num(filteredFlights.length)} baris</span>}>
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead><tr>
-                    <th>Penerbangan</th><th>Rute</th><th>Jarak</th><th>Jam</th><th>Delay berangkat</th><th>Delay tiba</th>
-                  </tr></thead>
-                  <tbody>
-                    {filteredFlights.slice(0, 80).map((f) => {
-                      const late = Number(f.arr_delay_min) > 15
-                      return (
-                        <tr key={f.flight_record_id}>
-                          <td className="mono dim">{f.flight_record_id}</td>
-                          <td><b className="mono">{f.origin}</b><ArrowRight size={11} className="inline-arrow" /><b className="mono">{f.dest_airport || f.dest}</b></td>
-                          <td className="mono">{num(f.distance_km)} km</td>
-                          <td className="mono">{num(f.hour_of_day)}</td>
-                          <td className="mono">{num(f.dep_delay_min, 1)} mnt</td>
-                          <td><span className={`delay-pill ${late ? 'delay-late' : 'delay-ok'}`}>{Number(f.arr_delay_min) > 0 ? '+' : ''}{num(f.arr_delay_min, 1)} mnt</span></td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-                {!filteredFlights.length && (
-                  <div className="empty-note">
-                    <p>Tidak ada baris yang cocok dengan filter ini.</p>
-                    <button type="button" className="button button-quiet" onClick={resetBatch}><RefreshCw size={12} /> Reset filter</button>
-                  </div>
-                )}
-              </div>
-            </Panel>
-          </div>
-        )}
+        {tab === 'batch' && <div className="stack"><Panel kicker="OpenSky REST · Indonesia" title="Riwayat penerbangan bandara utama" action={<button type="button" className="button button-quiet" onClick={() => downloadCsv(historicalFlights, [{key:'service_date_utc',label:'Tanggal UTC'},{key:'movement',label:'Pergerakan'},{key:'airport_icao',label:'Bandara'},{key:'icao24',label:'ICAO24'},{key:'callsign',label:'Callsign'},{key:'firstSeen',label:'First seen epoch'},{key:'lastSeen',label:'Last seen epoch'}], 'opensky-indonesia-historical-flights.csv')}><Download size={13}/> Ekspor CSV</button>}>
+          <div className="recon-row"><Globe size={13}/><span>OpenSky /flights/arrival + /departure · {num(historicalFlights.length)} penerbangan historis tersimpan. First/last seen adalah waktu epoch, bukan label delay.</span></div>
+          {historicalFlights.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Bandara</th><th>ICAO24</th><th>Callsign</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>{historicalFlights.map((row) => <tr key={row.event_id}><td>{row.service_date_utc}</td><td>{row.movement}</td><td className="mono">{row.airport_icao}</td><td className="mono">{row.icao24}</td><td>{row.callsign || '—'}</td><td className="mono">{row.firstSeen}</td><td className="mono">{row.lastSeen}</td></tr>)}</tbody></table></div> : <p className="empty-note">Arsip penerbangan historis belum berisi data. Job OpenSky perlu sukses mengumpulkan hasil; lihat log service opensky-history.</p>}
+        </Panel></div>}
 
         {tab === 'ml' && (
           <section className="stat-strip">
@@ -1597,15 +1468,6 @@ export default function App() {
         )}
 
         {tab === 'architecture' && (
-          <section className="stat-strip">
-            <Stat icon={Globe} label="State live" value={num(liveTracks.length)} unit="pesawat" hint="OpenSky lewat consumer" />
-            <Stat icon={Database} label="Baris BTS" value={num(reconciliation?.count)} unit="baris" hint="Rentang tanggal terpilih" />
-            <Stat icon={MapPin} label="Bandara" value={num(airportCount)} hint="OurAirports · dimensi Gold" />
-            <Stat icon={Cpu} label="Prediksi" value={num(predictionCount)} hint="Inference tersimpan di Gold" />
-          </section>
-        )}
-
-        {tab === 'architecture' && (
           <div className="stack">
             <Panel kicker="Empat lapis" title="Alur data berjalan"
               action={<span className="badge badge-live"><span className="pulse" /> ALUR AKTIF</span>}>
@@ -1627,7 +1489,7 @@ export default function App() {
                   </Fragment>
                 ))}
               </div>
-              <p className="flow-caption">Paket biru bergerak tiap 1,5 detik; tahap yang menerima data ikut menyala.</p>
+                <p className="flow-caption">Stream polling OpenSky tiap 30 detik; consumer memproses event, snapshot diarsipkan tiap jam, dan riwayat bandara dikumpulkan harian.</p>
             </Panel>
 
             <div className="grid-two">
@@ -1636,29 +1498,27 @@ export default function App() {
                   <table className="data-table">
                     <thead><tr><th>Dari</th><th>Ke</th><th>Grain</th><th>Field utama</th></tr></thead>
                     <tbody>
-                      <tr><td>OpenSky</td><td>Bronze</td><td>state / icao24</td><td className="mono dim">lat, lon, baro_altitude, on_ground</td></tr>
-                      <tr><td>Bronze</td><td>Silver</td><td>event tervalidasi</td><td className="mono dim">event_time, ingest_time, dedup</td></tr>
-                      <tr><td>Silver</td><td>Gold</td><td>state terakhir + mart</td><td className="mono dim">active_flights, airspace_density</td></tr>
-                      <tr><td>Gold</td><td>Serving</td><td>baris siap pakai</td><td className="mono dim">REST JSON, peta, prediksi</td></tr>
+                      <tr><td>OpenSky /states/all</td><td>Bronze + Redpanda</td><td>state pesawat / poll 30 dtk*</td><td className="mono dim">icao24, lat, lon, baro_altitude, velocity, on_ground</td></tr>
+                      <tr><td>Filter geofence</td><td>Stream Indonesia</td><td>state dengan koordinat di polygon Indonesia</td><td className="mono dim">latitude, longitude; negara asal bisa beragam</td></tr>
+                      <tr><td>Consumer stream</td><td>Silver / Gold</td><td>event tervalidasi lalu state aktif per pesawat</td><td className="mono dim">event_time, ingest_time, dedup, active_flights</td></tr>
+                      <tr><td>OpenSky /states/all</td><td>Bronze arsip</td><td>snapshot Indonesia / pesawat / jam</td><td className="mono dim">snapshot_time, icao24, lat, lon, altitude, velocity</td></tr>
+                      <tr><td>OpenSky /flights/*</td><td>Bronze arsip historis</td><td>arrival/departure / bandara utama / hari</td><td className="mono dim">icao24, airport_icao, movement, firstSeen, lastSeen, callsign</td></tr>
+                      <tr><td>FastAPI</td><td>Dashboard</td><td>live, snapshot, dan riwayat bandara Indonesia</td><td className="mono dim">/flights/active, /flights/snapshots, /flights/opensky-history</td></tr>
                     </tbody>
                   </table>
                 </div>
-                <p className="panel-foot">Grain mengikuti kontrak di src/common/lineage.py dan skema Gold mart.</p>
+                <p className="panel-foot">Geofence membatasi lokasi pesawat; pesawat asing yang sedang berada di ruang udara Indonesia tetap masuk. *Interval polling mengikuti konfigurasi lokal.</p>
               </Panel>
 
-              <Panel kicker="Gold mart" title="Negara dengan pesawat terbanyak"
-                action={<span className="badge">{num(airspace.length)} negara</span>}>
-                <div className="country-list">
-                  {topCountries.map((country) => (
-                    <div key={country.origin_country} className="country-row">
-                      <span>{country.origin_country}</span>
-                      <div className="bar-track"><div className="bar-fill" style={{ width: `${(Number(country.total_active_flights || 0) / Number(topCountries[0]?.total_active_flights || 1)) * 100}%` }} /></div>
-                      <b className="mono">{num(country.total_active_flights)}</b>
-                    </div>
-                  ))}
-                  {!topCountries.length && <p className="empty-note">Mart kepadatan belum tersedia.</p>}
+              <Panel kicker="OpenSky · Indonesia" title="Ringkasan data yang disajikan"
+                action={<span className="badge">Cakupan Indonesia</span>}>
+                <div className="fact-grid">
+                  <div><span>Pesawat live</span><b className="mono">{num(liveTracks.length)}</b></div>
+                  <div><span>Snapshot tersimpan</span><b className="mono">{num(snapshotArchive.snapshot_count)}</b></div>
+                  <div><span>Riwayat penerbangan</span><b className="mono">{num(historicalFlights.length)}</b></div>
+                  <div><span>Bandara batch terpakai</span><b className="mono">{num(new Set(historicalFlights.map((row) => row.airport_icao)).size)}</b></div>
                 </div>
-                <p className="panel-foot">Dari airspace_density_mart. Kosong berarti field kecepatan tidak ada pada state terakhir.</p>
+                <p className="panel-foot">Live dan snapshot memakai posisi di dalam geofence Indonesia. Riwayat batch mengambil arrival/departure dari bandara utama Indonesia. Katalog OurAirports tetap global sebagai referensi; model delay lama belum mewakili Indonesia. Quality gate pada tab Kualitas hanya menilai stream dan arsip OpenSky Indonesia.</p>
               </Panel>
             </div>
           </div>
@@ -1667,9 +1527,9 @@ export default function App() {
         {tab === 'quality' && (
           <section className="stat-strip">
             <Stat icon={ShieldCheck} label="Status API" value={health?.status || '—'} hint="Endpoint /health" />
-            <Stat icon={Database} label="Dataset lolos" value={num(qualityLatest.filter((r) => r.status === 'PASS').length)} unit={`/${num(qualityLatest.length)}`} hint="Quality gate terakhir" />
+            <Stat icon={Database} label="Dataset Indonesia lolos" value={num(qualityLatest.filter((r) => r.status === 'PASS').length)} unit={`/${num(qualityLatest.length)}`} hint="Stream dan arsip OpenSky" />
             <Stat icon={Activity} label="Penolakan 403" value={num(metrics?.errors403)} hint="RBAC tercatat di Prometheus" />
-            <Stat icon={Cpu} label="Inference sukses" value={num(metrics?.inference)} hint="Metrik layanan serving" />
+            <Stat icon={Globe} label="Sumber Indonesia" value={num(qualityLatest.length)} unit="dataset" hint="Live, snapshot, riwayat bandara" />
           </section>
         )}
 
@@ -1721,10 +1581,10 @@ export default function App() {
               </Panel>
             </div>
 
-            <Panel kicker="Tren" title="Pass ratio quality gate"
+            <Panel kicker="Indonesia · OpenSky" title="Tren pass ratio quality gate"
               action={<span className="badge">{num(quality.length)} laporan</span>}>
               <div className="quality-trend">
-                {quality.slice(-12).map((report, index) => (
+                {quality.slice(-18).map((report, index) => (
                   <button key={`${report.checked_at}-${index}`} type="button" className="trend-col tip"
                     aria-label={`Detail laporan ${report.dataset} ${report.checked_at}`}
                     data-tip={`${report.dataset} · ${num(Number(report.pass_ratio) * 100, 1)}% · ${num(report.total_records)} baris`}
@@ -1737,11 +1597,11 @@ export default function App() {
                 ))}
               </div>
               <div className="hour-axis"><span>lebih lama</span><span>terbaru</span></div>
-              <p className="panel-foot">Klik batang untuk membuka laporan lengkap, termasuk peringatan lintas dataset.</p>
+              <p className="panel-foot">Hanya validasi stream dan arsip OpenSky Indonesia. Data katalog bandara global dan BTS tidak masuk tren ini. Klik batang untuk membuka detail.</p>
             </Panel>
 
-            <Panel kicker="Quality gate" title="Hasil validasi terakhir"
-              action={<span className="badge">{qualityLatest.length} dataset</span>}>
+            <Panel kicker="Quality gate · Indonesia" title="Hasil validasi terakhir"
+              action={<span className="badge">{qualityLatest.length} dataset Indonesia</span>}>
               <div className="table-wrap">
                 <table className="data-table">
                   <thead><tr>
@@ -1764,9 +1624,9 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
-                {!qualityLatest.length && <p className="empty-note">Laporan kualitas belum tersedia. Jalankan pipeline batch dulu.</p>}
+                {!qualityLatest.length && <p className="empty-note">Belum ada data OpenSky Indonesia untuk divalidasi. Tunggu stream atau arsip posisi dan penerbangan mengumpulkan data.</p>}
               </div>
-              <p className="panel-foot">Sumber: endpoint /api/v1/quality/report dan /api/v1/health, diambil langsung dari layanan yang berjalan.</p>
+              <p className="panel-foot">Sumber: state Silver yang sudah lolos geofence, arsip snapshot posisi, dan riwayat penerbangan dari bandara utama Indonesia.</p>
             </Panel>
           </div>
         )}

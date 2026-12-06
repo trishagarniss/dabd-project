@@ -101,6 +101,26 @@ services:
       resources:
         limits: {cpus: '0.5', memory: 512M}
 
+  opensky-history:
+    <<: *app
+    container_name: fdp-opensky-history
+    command: python -m src.batch.ingest_opensky_history --interval ${FDP_OPENSKY_HISTORY_INTERVAL_SEC:-86400}
+    depends_on:
+      redpanda: {condition: service_healthy}
+    deploy:
+      resources:
+        limits: {cpus: '0.25', memory: 256M}
+
+  opensky-snapshots:
+    <<: *app
+    container_name: fdp-opensky-snapshots
+    command: python -m src.batch.ingest_opensky_snapshots --interval ${FDP_OPENSKY_SNAPSHOT_INTERVAL_SEC:-3600}
+    depends_on:
+      redpanda: {condition: service_healthy}
+    deploy:
+      resources:
+        limits: {cpus: '0.25', memory: 256M}
+
   scheduler:
     <<: *app
     container_name: fdp-scheduler

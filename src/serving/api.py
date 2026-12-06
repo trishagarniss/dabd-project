@@ -14,12 +14,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from src.common.config import (
-    API_KEYS_FILE, AUDIT_LOG, EVIDENCE_DIR, GOLD_DIR, REFERENCE_DIR, RUN_ID, utcnow_iso,
+    API_KEYS_FILE, AUDIT_LOG, BRONZE_DIR, EVIDENCE_DIR, GOLD_DIR, REFERENCE_DIR, RUN_ID,
+    in_indonesia, utcnow_iso,
 )
 from src.common.lineage import get_run
 from src.common.logging_utils import get_logger
 from src.common.metrics import api_error, inference, prometheus_text, write_snapshot
+from src.common.quality import validate_dataframe
 from src.common.storage import append_jsonl, read_jsonl, read_latest, write_snapshot as persist_snapshot
+from src.ingestion.opensky_collector import fetch_opensky_track
 from src.ml.prepare_features import FEATURES, dataset_version
 from src.ml.tracking import get_runs
 
@@ -142,9 +145,84 @@ def health_check() -> dict[str, Any]:
 def get_active_flights(limit: int = Query(20, ge=1, le=20000),
                        role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
     frame = read_latest(GOLD_DIR / "active_flights_mart")
+    if not frame.empty and {"latitude", "longitude"}.issubset(frame.columns):
+        frame = frame[
+            frame.apply(lambda row: in_indonesia(row["latitude"], row["longitude"]), axis=1)
+        ].reset_index(drop=True)
     return {"grain": "one row per icao24", "freshness": _freshness(frame),
             "count": len(frame), "returned": min(limit, len(frame)),
             "data": frame.head(limit).to_dict("records")}
+
+
+@app.get("/api/v1/flights/snapshots", tags=["Serving Marts"])
+def get_flight_snapshots(limit: int = Query(168, ge=1, le=1000),
+                         role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
+    events = read_jsonl(BRONZE_DIR / "opensky_states_hourly.jsonl")
+    grouped: dict[str, dict[str, Any]] = {}
+    for event in events:
+        snapshot_id = str(event.get("snapshot_id") or "")
+        if not snapshot_id:
+            continue
+        summary = grouped.setdefault(snapshot_id, {
+            "snapshot_id": snapshot_id, "snapshot_time": event.get("snapshot_time"), "aircraft_count": 0,
+        })
+        summary["aircraft_count"] += 1
+    snapshots = sorted(grouped.values(), key=lambda row: row["snapshot_id"])[-limit:]
+    newest_id = snapshots[-1]["snapshot_id"] if snapshots else None
+    latest_data = [event for event in events if event.get("snapshot_id") == newest_id]
+    return {"grain": "one row per aircraft per hourly snapshot", "snapshot_count": len(grouped),
+            "latest_snapshot": snapshots[-1] if snapshots else None,
+            "snapshots": snapshots, "latest_data": latest_data}
+
+
+@app.get("/api/v1/flights/opensky-history", tags=["Serving Marts"])
+def get_opensky_history(limit: int = Query(1000, ge=1, le=10000),
+                        role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
+    events = read_jsonl(BRONZE_DIR / "opensky_flights_indonesia.jsonl")
+    events = events[-limit:]
+    return {"source": "OpenSky REST /flights/arrival + /flights/departure",
+            "scope": "major Indonesian airports", "count": len(events), "data": events}
+
+
+@app.get("/api/v1/flights/{icao24}/track", tags=["Serving Marts"])
+def get_flight_track(icao24: str, time: int = Query(0, ge=0),
+                     role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
+    track = fetch_opensky_track(icao24, time_seconds=time)
+    if not track:
+        return {
+            "icao24": icao24.lower(),
+            "callsign": None,
+            "startTime": None,
+            "endTime": None,
+            "path": [],
+            "source": "OpenSky /tracks/all",
+            "available": False,
+        }
+    path = []
+    for point in track.get("path") or []:
+        # [time, lat, lon, baro_altitude, true_track, on_ground]
+        if not isinstance(point, (list, tuple)) or len(point) < 3:
+            continue
+        lat, lon = point[1], point[2]
+        if lat is None or lon is None or not in_indonesia(lat, lon):
+            continue
+        path.append({
+            "time": point[0] if len(point) > 0 else None,
+            "latitude": lat,
+            "longitude": lon,
+            "baro_altitude": point[3] if len(point) > 3 else None,
+            "true_track": point[4] if len(point) > 4 else None,
+            "on_ground": point[5] if len(point) > 5 else None,
+        })
+    return {
+        "icao24": str(track.get("icao24") or icao24).lower(),
+        "callsign": (track.get("callsign") or "").strip() or None,
+        "startTime": track.get("startTime"),
+        "endTime": track.get("endTime"),
+        "path": path,
+        "source": "OpenSky /tracks/all",
+        "available": len(path) > 0,
+    }
 
 
 @app.get("/api/v1/airports/{code}", tags=["Serving Marts"])
@@ -228,10 +306,61 @@ def get_flights_by_date_range(
 
 @app.get("/api/v1/quality/report", tags=["Governance"])
 def get_quality_report(role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
-    folder = EVIDENCE_DIR / "quality"
-    files = sorted(folder.glob("quality_report_*.json")) if folder.exists() else []
-    reports = [json.loads(path.read_text(encoding="utf-8")) for path in files[-20:]]
-    return {"count": len(reports), "reports": reports}
+    reports: list[dict[str, Any]] = []
+
+    def add_reports(dataset_key: str, label: str, grouped: dict[str, list[dict[str, Any]]],
+                    observed_field: str, known_airports: set[str] | None = None) -> None:
+        for group_key, records in sorted(grouped.items())[-6:]:
+            report = validate_dataframe(
+                pd.DataFrame(records), dataset_key, known_airports=known_airports,
+                persist=False, quarantine=False,
+            )
+            report["dataset"] = label
+            report["dataset_key"] = dataset_key
+            report["scope"] = "Indonesia"
+            report["observed_at"] = max(
+                (str(row.get(observed_field) or "") for row in records), default=group_key,
+            ) or group_key
+            reports.append(report)
+
+    snapshots: dict[str, list[dict[str, Any]]] = {}
+    for row in read_jsonl(BRONZE_DIR / "opensky_states_hourly.jsonl"):
+        key = str(row.get("snapshot_id") or "")
+        if key:
+            snapshots.setdefault(key, []).append(row)
+    add_reports("opensky_snapshot_indonesia", "Arsip posisi Indonesia", snapshots, "snapshot_time")
+
+    history: dict[str, list[dict[str, Any]]] = {}
+    for row in read_jsonl(BRONZE_DIR / "opensky_flights_indonesia.jsonl"):
+        key = str(row.get("service_date_utc") or "")
+        if key:
+            history.setdefault(key, []).append(row)
+
+    known_airports: set[str] | None = None
+    airport_file = REFERENCE_DIR / "airports_reference.csv"
+    if airport_file.exists():
+        airports = pd.read_csv(airport_file, dtype=str).fillna("")
+        if {"iso_country", "type", "ident"}.issubset(airports.columns):
+            airports = airports[
+                airports["iso_country"].str.upper().eq("ID")
+                & airports["type"].isin(["large_airport", "medium_airport"])
+                & airports["ident"].str.fullmatch(r"[A-Z0-9]{4}")
+            ].copy()
+            airports["priority"] = airports["type"].map({"large_airport": 0, "medium_airport": 1})
+            known_airports = set(airports.sort_values(["priority", "ident"]).head(30)["ident"])
+    add_reports("opensky_history_indonesia", "Arsip penerbangan Indonesia", history,
+                "service_date_utc", known_airports)
+
+    quality_folder = EVIDENCE_DIR / "quality"
+    live_reports = sorted(quality_folder.glob("quality_report_opensky_live_indonesia_*.json")) if quality_folder.exists() else []
+    for path in live_reports[-6:]:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["scope"] = "Indonesia"
+        report["observed_at"] = report.get("observed_at") or report.get("checked_at") or ""
+        reports.append(report)
+
+    reports.sort(key=lambda item: str(item.get("observed_at") or item.get("checked_at") or ""))
+    return {"count": len(reports), "scope": "Indonesia", "reports": reports}
 
 
 @app.get("/api/v1/lineage/runs", tags=["Governance"])
@@ -240,7 +369,13 @@ def list_lineage_runs(limit: int = Query(20, ge=1, le=200),
     from src.common.lineage import LINEAGE_FILE
     from src.common.storage import read_jsonl
     rows = read_jsonl(LINEAGE_FILE)
-    return {"count": min(limit, len(rows)), "runs": [row["run_id"] for row in rows[-limit:]]}
+    indonesia_jobs = {
+        "stream_consumer", "opensky_daily_airport_flights", "opensky_hourly_state_snapshot",
+    }
+    rows = [row for row in rows if row.get("job") in indonesia_jobs]
+    selected = rows[-limit:]
+    return {"count": len(selected), "scope": "Indonesia",
+            "runs": [row["run_id"] for row in selected]}
 
 
 @app.get("/api/v1/lineage/{run_id}", tags=["Governance"])

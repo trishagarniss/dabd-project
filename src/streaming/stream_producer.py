@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from src.common.config import (
-    BRONZE_DIR, KAFKA_BOOTSTRAP, POLL_INTERVAL_SEC, RUN_ID, TOPIC_RAW, OPENSKY_BBOX, utcnow_iso,
+    BRONZE_DIR, KAFKA_BOOTSTRAP, POLL_INTERVAL_SEC, RUN_ID, TOPIC_RAW, OPENSKY_BBOX,
+    in_indonesia, utcnow_iso,
 )
 from src.common.lineage import record_lineage
 from src.common.logging_utils import get_logger
@@ -127,7 +128,11 @@ def run_stream_producer(poll_interval_sec: int = POLL_INTERVAL_SEC, duration_sec
             count = 0
             if payload and payload.get("states"):
                 server_time = payload.get("time", int(time.time()))
-                events = [build_event(vector, server_time) for vector in payload["states"]]
+                events = [
+                    build_event(vector, server_time)
+                    for vector in payload["states"]
+                    if len(vector) > 6 and in_indonesia(vector[6], vector[5])
+                ]
                 published, bronze_only = publish_batch(events, producer)
                 stats["published"] += published
                 stats["bronze_only"] += bronze_only

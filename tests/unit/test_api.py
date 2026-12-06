@@ -88,6 +88,40 @@ def test_prediction_input_validation(client):
     assert client.post("/api/v1/ml/predict-delay", json=bad, headers=OPERATOR).status_code == 422
 
 
+def test_flight_track_endpoint_returns_path(client, monkeypatch):
+    import src.serving.api as api
+
+    monkeypatch.setattr(api, "fetch_opensky_track", lambda icao24, time_seconds=0: {
+        "icao24": icao24,
+        "callsign": "GIA866  ",
+        "startTime": 1700000000,
+        "endTime": 1700000300,
+        "path": [
+            [1700000000, -6.1, 106.7, 1000, 63, False],
+            [1700000300, -6.0, 106.9, 1200, 65, False],
+        ],
+    })
+    response = client.get("/api/v1/flights/8a02d5/track", headers=VIEWER)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["callsign"] == "GIA866"
+    assert len(body["path"]) == 2
+    assert body["path"][0]["latitude"] == -6.1
+    assert body["path"][0]["longitude"] == 106.7
+
+
+def test_flight_track_endpoint_handles_missing_track(client, monkeypatch):
+    import src.serving.api as api
+
+    monkeypatch.setattr(api, "fetch_opensky_track", lambda icao24, time_seconds=0: None)
+    response = client.get("/api/v1/flights/unknown/track", headers=VIEWER)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is False
+    assert body["path"] == []
+
+
 def test_openapi_documents_all_endpoints(client):
     spec = client.get("/openapi.json").json()
     assert len(spec["paths"]) >= 12

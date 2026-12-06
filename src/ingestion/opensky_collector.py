@@ -6,6 +6,7 @@ Sesuai requirement F-04 & F-05:
 - event_time vs ingest_time
 """
 
+import os
 import time
 import json
 import hashlib
@@ -14,14 +15,64 @@ from datetime import datetime, timezone
 
 # URL API OpenSky (endpoint publik untuk live states)
 OPENSKY_URL = "https://opensky-network.org/api/states/all"
+OPENSKY_TOKEN_URL = "https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token"
+OPENSKY_TRACKS_URL = "https://opensky-network.org/api/tracks/all"
+OPENSKY_FLIGHTS_URL = "https://opensky-network.org/api/flights"
 
-def fetch_opensky_states(bounding_box=None):
+_TOKEN_CACHE: dict[str, object] = {"access_token": None, "expires_at": 0.0}
+
+
+def _credentials() -> tuple[str, str]:
+    cid = os.getenv("OPENSKY_CLIENT_ID", "").strip()
+    csec = os.getenv("OPENSKY_CLIENT_SECRET", "").strip()
+    return cid, csec
+
+
+def _get_access_token(force_refresh: bool = False) -> str | None:
+    cid, csec = _credentials()
+    if not cid or not csec:
+        return None
+    now = time.time()
+    cached = _TOKEN_CACHE.get("access_token")
+    expires_at = float(_TOKEN_CACHE.get("expires_at") or 0)
+    if not force_refresh and cached and now < expires_at - 30:
+        return str(cached)
+    try:
+        resp = requests.post(
+            OPENSKY_TOKEN_URL,
+            data={"grant_type": "client_credentials", "client_id": cid, "client_secret": csec},
+            timeout=20,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        token = payload.get("access_token")
+        if not token:
+            return None
+        _TOKEN_CACHE["access_token"] = token
+        _TOKEN_CACHE["expires_at"] = now + float(payload.get("expires_in", 1800))
+        return str(token)
+    except Exception as exc:
+        print(f"[WARN] Gagal mengambil token OpenSky OAuth2: {exc}")
+        return None
+
+
+def _auth_headers(force_refresh: bool = False) -> dict[str, str]:
+    headers = {"User-Agent": "SkyPulseAcademic/1.0"}
+    token = _get_access_token(force_refresh=force_refresh)
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+def fetch_opensky_states(bounding_box=None, time_seconds: int | None = None,
+                         require_auth: bool = False):
     """
     Fetch state vectors dari OpenSky.
     Optional bounding_box: [lamin, lomin, lamax, lomax]
     Contoh area Indonesia & sekitarnya: [-11.0, 95.0, 6.0, 141.0]
     """
     params = {}
+    if time_seconds is not None:
+        params["time"] = int(time_seconds)
     if bounding_box:
         params = {
             "lamin": bounding_box[0],
@@ -30,14 +81,72 @@ def fetch_opensky_states(bounding_box=None):
             "lomax": bounding_box[3]
         }
     
-    headers = {"User-Agent": "AcademicDataPlatform/1.0"}
-    try:
-        response = requests.get(OPENSKY_URL, params=params, headers=headers, timeout=10)
-        response.raise_for_status()
-        return response.json()
-    except Exception as e:
-        print(f"[ERROR] Gagal fetch dari OpenSky API: {e}")
+    for attempt in range(2):
+        headers = _auth_headers(force_refresh=attempt == 1)
+        if require_auth and "Authorization" not in headers:
+            raise RuntimeError("Historical OpenSky states memerlukan OAuth2 client credentials")
+        try:
+            response = requests.get(OPENSKY_URL, params=params, headers=headers, timeout=20)
+            if response.status_code == 401 and attempt == 0 and "Authorization" in headers:
+                continue
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            if attempt == 1:
+                print(f"[ERROR] Gagal fetch dari OpenSky API: {e}")
+                return None
+    return None
+
+
+def fetch_opensky_track(icao24: str, time_seconds: int = 0):
+    """Fetch flight track for a specific aircraft. Returns None on failure."""
+    if not icao24:
         return None
+    params = {"icao24": str(icao24).strip().lower(), "time": int(time_seconds)}
+    for attempt in range(2):
+        headers = _auth_headers(force_refresh=attempt == 1)
+        try:
+            response = requests.get(OPENSKY_TRACKS_URL, params=params, headers=headers, timeout=20)
+            if response.status_code == 401 and attempt == 0 and "Authorization" in headers:
+                continue
+            if response.status_code == 404:
+                return None
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            if attempt == 1:
+                print(f"[WARN] Gagal fetch track OpenSky untuk {icao24}: {e}")
+                return None
+    return None
+
+
+def fetch_opensky_airport_flights(airport: str, begin: int, end: int, direction: str):
+    """Fetch previous-day arrivals/departures for one airport (OAuth2 required)."""
+    if direction not in {"arrival", "departure"}:
+        raise ValueError("direction harus arrival atau departure")
+    if end <= begin or end - begin > 2 * 86400:
+        raise ValueError("Rentang waktu harus positif dan maksimal dua hari")
+    headers = _auth_headers()
+    if "Authorization" not in headers:
+        raise RuntimeError("Historical OpenSky flights memerlukan OAuth2 client credentials")
+    params = {"airport": str(airport).strip().upper(), "begin": int(begin), "end": int(end)}
+    for attempt in range(2):
+        if attempt:
+            headers = _auth_headers(force_refresh=True)
+        try:
+            response = requests.get(
+                f"{OPENSKY_FLIGHTS_URL}/{direction}", params=params, headers=headers, timeout=30,
+            )
+            if response.status_code == 401 and attempt == 0:
+                continue
+            if response.status_code == 404:
+                return []
+            response.raise_for_status()
+            return response.json()
+        except Exception as exc:
+            if attempt == 1:
+                raise RuntimeError(f"Gagal mengambil OpenSky {direction} {airport}: {exc}") from exc
+    return []
 
 def parse_state_vector(raw_vector, server_time):
     """

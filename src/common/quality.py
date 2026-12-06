@@ -8,7 +8,10 @@ from typing import Any
 
 import pandas as pd
 
-from src.common.config import BRONZE_DIR, CONFIG_DIR, EVIDENCE_DIR, QUALITY_THRESHOLD, SILVER_DIR, utcnow_iso
+from src.common.config import (
+    BRONZE_DIR, CONFIG_DIR, EVIDENCE_DIR, QUALITY_THRESHOLD, SILVER_DIR,
+    in_indonesia, utcnow_iso,
+)
 
 RULES_FILE = CONFIG_DIR / "quality_rules.json"
 REPORT_DIR = EVIDENCE_DIR / "quality"
@@ -37,7 +40,40 @@ def validate_quality_gate(event: dict[str, Any]) -> tuple[bool, list[str]]:
         value = event.get(column)
         if value is not None and not (low <= float(value) <= high):
             reasons.append(f"Out of range {column}={value} expected [{low},{high}]")
+    if {"latitude", "longitude"}.issubset(event):
+        if not in_indonesia(event.get("latitude"), event.get("longitude")):
+            reasons.append("Outside Indonesia geofence")
     return len(reasons) == 0, reasons
+
+
+def record_stream_quality(accepted: int, rejected: int,
+                         failed_examples: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+    """Maintain one cumulative pass-ratio report per UTC day for the Indonesia stream."""
+    added = max(0, int(accepted)) + max(0, int(rejected))
+    if not added:
+        return None
+    now = datetime.now(timezone.utc)
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    path = REPORT_DIR / f"quality_report_opensky_live_indonesia_{now:%Y%m%d}.json"
+    existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {
+        "dataset": "Stream live Indonesia", "dataset_key": "opensky_live_indonesia",
+        "scope": "Indonesia", "observed_at": now.date().isoformat(),
+        "total_records": 0, "passed_records": 0, "failed_records": 0,
+        "failed_examples": [],
+    }
+    existing["total_records"] += added
+    existing["passed_records"] += max(0, int(accepted))
+    existing["failed_records"] += max(0, int(rejected))
+    existing["pass_ratio"] = round(existing["passed_records"] / existing["total_records"], 4)
+    existing["threshold"] = load_rules().get("threshold_pass_ratio", QUALITY_THRESHOLD)
+    existing["status"] = "PASS" if existing["pass_ratio"] >= existing["threshold"] else "DEGRADED"
+    existing["checked_at"] = utcnow_iso()
+    if failed_examples:
+        existing["failed_examples"] = (existing.get("failed_examples", []) + failed_examples)[-20:]
+    existing["warnings"] = []
+    existing["cross_dataset_findings"] = []
+    path.write_text(json.dumps(existing, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+    return existing
 
 
 def _cross_dataset_check(df: pd.DataFrame, name: str, known_airports: set[str] | None) -> list[str]:
@@ -48,7 +84,8 @@ def _cross_dataset_check(df: pd.DataFrame, name: str, known_airports: set[str] |
 
 
 def validate_dataframe(df: pd.DataFrame, dataset: str,
-                       known_airports: set[str] | None = None) -> dict[str, Any]:
+                       known_airports: set[str] | None = None,
+                       persist: bool = True, quarantine: bool = True) -> dict[str, Any]:
     """Run not-null, range, uniqueness and cross-dataset rules over a DataFrame."""
     rules = load_rules().get("datasets", {}).get(dataset, {})
     total = len(df)
@@ -68,6 +105,15 @@ def validate_dataframe(df: pd.DataFrame, dataset: str,
     for column in rules.get("unique", []):
         if column in df.columns:
             mark(df.duplicated(subset=[column], keep="first"), f"unique:{column}")
+
+    if dataset in {"opensky_live_indonesia", "opensky_snapshot_indonesia"} and {"latitude", "longitude"}.issubset(df.columns):
+        outside = ~df.apply(lambda row: in_indonesia(row["latitude"], row["longitude"]), axis=1)
+        mark(outside, "outside_indonesia_geofence")
+    if dataset == "opensky_history_indonesia":
+        if known_airports is not None and "airport_icao" in df.columns:
+            mark(~df["airport_icao"].astype(str).isin(known_airports), "airport_not_in_indonesia_reference")
+        if "movement" in df.columns:
+            mark(~df["movement"].isin(["arrival", "departure"]), "invalid_movement")
 
     global_reasons = _cross_dataset_check(df, dataset, known_airports)
     passed = total - len(failed)
@@ -93,18 +139,19 @@ def validate_dataframe(df: pd.DataFrame, dataset: str,
     # visible in the quality report without blocking otherwise valid rows (F-08).
     report["status"] = "PASS" if report["pass_ratio"] >= report["threshold"] else "DEGRADED"
 
-    REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    (REPORT_DIR / f"quality_report_{dataset}_{stamp}.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
-    )
-    pd.DataFrame([
-        {"dataset": dataset, "metric": k, "value": v}
-        for k, v in report.items()
-        if isinstance(v, (int, float, str))
-    ]).to_csv(REPORT_DIR / f"quality_report_{dataset}_{stamp}.csv", index=False)
+    if persist:
+        REPORT_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        (REPORT_DIR / f"quality_report_{dataset}_{stamp}.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+        )
+        pd.DataFrame([
+            {"dataset": dataset, "metric": k, "value": v}
+            for k, v in report.items()
+            if isinstance(v, (int, float, str))
+        ]).to_csv(REPORT_DIR / f"quality_report_{dataset}_{stamp}.csv", index=False)
 
-    if failed:
+    if failed and quarantine:
         quarantine = SILVER_DIR / "dlq_events"
         bad_df = df.loc[list(failed.keys())].copy()
         bad_df["dq_reasons"] = [";".join(r) for r in failed.values()]
