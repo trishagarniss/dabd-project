@@ -1,12 +1,11 @@
 # SkyPulse — Platform Data Penerbangan
 
-Platform analitik penerbangan **lokal/on-premise** yang menggabungkan data batch
-(OurAirports dan BTS TranStats) dengan data stream (OpenSky → Redpanda), memakai
-arsitektur medallion Bronze → Silver → Gold, lalu menyajikannya lewat FastAPI,
-dashboard React, dan observability Prometheus/Grafana/Alertmanager.
+Platform analitik penerbangan Indonesia yang menerima state OpenSky melalui polling
+stream, menyimpan event mentah ke Bronze, lalu memproses jalur live dan batch dari
+arsip yang sama. Hasilnya disajikan melalui FastAPI dan dashboard React.
 
-> **Integritas data:** seluruh baris ML berasal dari rekaman BTS asli (public domain,
-> checksum dicatat). Tidak ada data sintetis yang dipakai.
+> **Cakupan:** stream dan batch ML menggunakan posisi OpenSky yang difilter ke wilayah
+> Indonesia. Prototipe ML mendeteksi pola lintasan yang jarang; bukan memprediksi delay.
 
 ## Mulai cepat
 
@@ -20,17 +19,18 @@ Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-Setelah container hidup, jalankan pipeline batch dan stream:
+Compose menjalankan API, stream, dan scheduler batch. Scheduler langsung membuat batch
+pertama dari Bronze, lalu mengulang sesuai `FDP_BATCH_INTERVAL_SEC` (default 24 jam).
+Untuk menjalankan batch sekali secara manual:
 
 ```bash
-python -m src.batch.ingest_airports
-python -m src.batch.ingest_bts_ontime --sample-size 5000
-python -m src.batch.transform
-python -m src.ml.retrain
-python -m src.streaming.stream_producer --duration 1
-python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl
-python -m pytest --cov=src --cov-report=term
+docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
 ```
+
+Job batch membaca `data/bronze/flight_events_raw.jsonl`, membentuk transisi state
+berturutan, lalu menyimpan ringkasan Isolation Forest ke Gold. Dashboard memuat
+ringkasan batch bersama status pesawat live. Snapshot posisi per jam dan ringkasan
+arrival/departure bandara adalah arsip OpenSky terpisah.
 
 Alamat layanan:
 
@@ -46,67 +46,50 @@ Kunci demo: `demo-viewer-key`, `demo-operator-key`, `demo-admin-key`
 ## Arsitektur
 
 ```text
-OpenSky API (live) ──► stream_producer ──► Redpanda ──► stream_consumer
-                                                     │
-OurAirports + BTS ──► batch ingestion ───────────────┤
-                                                     ▼
-                                        Bronze → Silver → Gold
-                                                     │
-                                        FastAPI + React + ML
-                                                     │
-                                     Prometheus / Grafana / Alertmanager
+                                  ┌──► Redpanda ──► consumer ──► live view
+OpenSky ──► producer (poll 30 dtk) ──► Bronze
+                                      └──► scheduler batch harian ──► anomaly view
+                                                                      │
+                                             FastAPI overview ◄──────┘
+                                                  │
+                                              React UI
 ```
 
-- **Bronze** menyimpan data mentah dan metadata asal (checksum, batch ID, waktu ingest).
-- **Silver** menyimpan data yang sudah dibersihkan, dideduplikasi, dan lolos quality gate.
-- **Gold** menyimpan mart analitik serta feature store untuk model prediksi delay.
+- **Bronze** menyimpan state mentah Indonesia dari polling stream dan menjadi arsip utama.
+- **Speed/live path** mengirim state melalui Redpanda untuk memperbarui pesawat aktif.
+- **Batch path** membaca ulang Bronze secara terjadwal, menyusun pasangan state, dan menghitung skor anomali.
+- **Serving** menyajikan ringkasan live dan hasil batch berdampingan melalui `/api/v1/ml/overview`.
 - **Stream** memakai `event_id` hash, pemisahan `event_time`/`ingest_time`, deduplikasi
   SQLite, toleransi keterlambatan 300 detik, dan Dead Letter Queue (DLQ).
-- **Batch** bersifat idempoten lewat `batch_id` + checksum, dengan snapshot Parquet
-  berversi dan lineage per run.
+- Polling stream disetel setiap 30 detik; interval aktual bergantung respons dan batas API.
+- Batch ML berjalan setiap `FDP_BATCH_INTERVAL_SEC` (default 86.400 detik) dan membaca Bronze, bukan mengambil ulang posisi dari OpenSky.
 
 ## Sumber data
 
-| Sumber | Jenis | Isi | Jumlah snapshot terakhir |
-|---|---|---|---:|
-| OpenSky Network `/states/all` | Stream | Posisi pesawat: `icao24`, callsign, koordinat, altitude, kecepatan | 124 event |
-| OurAirports | Batch | Master bandara: kode ICAO/IATA, nama, koordinat, elevasi | 5.282 bandara |
-| BTS On-Time Performance Januari 2024 | Batch | Penerbangan domestik AS: jadwal, delay, jarak, asal-tujuan | 4.160 penerbangan |
+| Sumber | Jalur | Isi |
+|---|---|---|
+| OpenSky `/states/all` | Stream → Bronze | State posisi/kecepatan pesawat yang berada di geofence Indonesia |
+| Bronze `flight_events_raw.jsonl` | Batch ML | Transisi posisi berturutan untuk fitur dan deteksi anomali |
+| OpenSky `/flights/arrival` dan `/departure` | Batch harian | Ringkasan penerbangan dari bandara utama Indonesia |
+| OurAirports | Referensi | Katalog bandara global; bukan sumber histori penerbangan |
 
-Angka mengikuti snapshot terakhir dan bisa berubah setiap kali pipeline dijalankan.
-Detail asal-usul data ada di `evidence/dataset_provenance.json` dan
-`data/bronze/bts_ontime_provenance.json`.
+## Prototipe ML Indonesia
 
-## Model prediksi delay
-
-Target model adalah `arr_delay_min` (keterlambatan tiba dalam menit). Fitur yang dipakai:
-`distance_km`, `hour_of_day`, `day_of_week`, `month`, `dep_delay_min`, `taxi_out_min`,
-dan `crs_elapsed_min`. Split data 80/20 dengan `random_state=42`.
-
-| Versi | Model | MAE | RMSE | R² |
-|---|---|---:|---:|---:|
-| v1 | Ridge Regression | 8,064 | 11,050 | 0,9707 |
-| v2 | Random Forest | 9,2499 | 12,944 | 0,9598 |
-| v3 | Gradient Boosting | 8,781 | 12,782 | 0,9608 |
-
-Model juara dipilih otomatis berdasarkan RMSE terkecil dan dicatat di
-`data/gold/model_registry.json`. Pada snapshot terakhir, **v1 Ridge** menjadi juara.
-Hasil bisa berubah setelah retraining.
-
-> Catatan: `dep_delay_min` dan `taxi_out_min` baru diketahui setelah pesawat berangkat.
-> Jika prediksi dilakukan sebelum keberangkatan, dua fitur itu perlu dikeluarkan agar
-> tidak terjadi kebocoran data.
-
+Batch menggunakan Isolation Forest tanpa label untuk menandai transisi state yang
+jarang berdasarkan perubahan kecepatan, ketinggian, dan arah. Hasil disimpan di
+`data/gold/opensky_anomaly_report.json` dan ditampilkan di tab **Model** bersama
+jumlah pesawat live. Skor adalah kandidat untuk ditinjau, bukan bukti kondisi bahaya.
+Ini belum model delay; OpenSky tidak menyediakan label jadwal/aktual delay.
 ## Endpoint utama
 
 | Method | Endpoint | Fungsi |
 |---|---|---|
 | GET | `/api/v1/health` | Status API dan model |
 | GET | `/api/v1/flights/active` | Pesawat yang sedang dilacak |
+| GET | `/api/v1/ml/overview` | Ringkasan live + hasil batch Indonesia |
+| GET | `/api/v1/ml/anomalies` | Hasil batch deteksi anomali terbaru |
 | GET | `/api/v1/flights/date-range` | Data historis berdasarkan rentang tanggal |
 | GET | `/api/v1/airports/{code}` | Metadata bandara |
-| POST | `/api/v1/ml/predict-delay` | Prediksi delay |
-| GET | `/api/v1/ml/experiments` | Perbandingan eksperimen model |
 
 Query SQL siap pakai ada di `config/serving_queries.sql`.
 
@@ -128,10 +111,10 @@ Query SQL siap pakai ada di `config/serving_queries.sql`.
 ├── monitoring/              # Prometheus, Grafana, Alertmanager
 ├── scripts/                 # backup, restore, profiling, demo
 ├── src/
-│   ├── batch/               # ingest bandara/BTS + transform
+│   ├── batch/               # batch terjadwal dari Bronze Indonesia
 │   ├── streaming/           # producer/consumer OpenSky
 │   ├── serving/             # FastAPI
-│   ├── ml/                  # training, retraining, inference
+│   ├── ml/                  # deteksi anomali lintasan + model lama
 │   └── common/              # config, storage, quality, lineage, metrics
 ├── tests/                   # unit + integration test
 └── web-dashboard/           # React + Vite + Tailwind + Leaflet
@@ -142,8 +125,8 @@ Query SQL siap pakai ada di `config/serving_queries.sql`.
 | ID | Ringkasan | Bukti utama |
 |---|---|---|
 | F-01 | Deployment dan isolasi layanan | `docker-compose.yml`, `Dockerfile`, `config/init_db.sql` |
-| F-02 | Batch dan penjadwalan | `src/batch/ingest_airports.py`, `ingest_bts_ontime.py`, `scheduler.py` |
-| F-03 | Incremental, retry, backfill | `src/batch/transform.py`, `src/common/storage.py` |
+| F-02 | Batch dan penjadwalan Indonesia | `src/batch/scheduler.py`, `src/ml/detect_anomalies.py` |
+| F-03 | Batch view dari arsip Bronze | `src/ml/detect_anomalies.py`, `src/common/storage.py` |
 | F-04 | Stream processing | `src/streaming/stream_producer.py`, `data/bronze/flight_events_raw.jsonl` |
 | F-05 | Event-time, lateness, deduplikasi | `src/streaming/stream_consumer.py`, `data/state/dedup.sqlite3` |
 | F-06 | Medallion Bronze/Silver/Gold | `data/bronze`, `data/silver`, `data/gold` |
@@ -151,8 +134,8 @@ Query SQL siap pakai ada di `config/serving_queries.sql`.
 | F-08 | Quality gate dan DLQ | `config/quality_rules.json`, `src/common/quality.py`, `evidence/quality/` |
 | F-09 | Metadata, owner, lineage | `data/lineage/`, `src/common/lineage.py` |
 | F-10 | Query SQL dan endpoint | `config/serving_queries.sql`, `src/serving/api.py` |
-| F-11 | Dataset ML dan versioning | `src/ml/prepare_features.py`, `train.py`, `tracking.py`, `evidence/ml/` |
-| F-12 | Inference ML dan audit | `POST /api/v1/ml/predict-delay`, `data/gold/predictions.jsonl` |
+| F-11 | Batch ML stream Indonesia | `src/ml/detect_anomalies.py`, `data/gold/opensky_anomaly_report.json` |
+| F-12 | Serving live + batch | `GET /api/v1/ml/overview`, `web-dashboard/src/App.jsx` |
 | F-13 | Dashboard React, peta live, insight, rekonsiliasi | `web-dashboard/src/App.jsx`, `evidence/reconciliation.json` |
 | F-14 | Metrics dan structured log | `src/common/metrics.py`, `logging_utils.py`, `logs/` |
 | F-15 | 3 alert firing dan resolved | `monitoring/prometheus/alert_rules.yml`, `scripts/test_alerts.py` |
@@ -164,12 +147,9 @@ Query SQL siap pakai ada di `config/serving_queries.sql`.
 
 ## Batasan
 
-- BTS hanya mencakup penerbangan domestik AS dan satu bulan (Januari 2024).
+- Deteksi anomali bersifat prototipe dan belum dievaluasi dengan label insiden.
 - Belum ada join data cuaca.
 - Data OpenSky bergantung pada ketersediaan API publik dan rate limit.
-- `ArrDelay` dapat bernilai negatif (tiba lebih awal).
-- Jam tiba tidak tersedia langsung di sampel BTS; yang ada `ArrDelay` dan durasi terjadwal.
-
 ## Dokumentasi lanjutan
 
 - Indeks bukti: `docs/EVIDENCE_INDEX.md`
@@ -177,3 +157,6 @@ Query SQL siap pakai ada di `config/serving_queries.sql`.
 - Skrip demo: `docs/DEMO_SCRIPT.md`
 - Runbook operasi: `docs/RUNBOOK.md`
 - Keamanan: `docs/SECURITY.md`
+
+
+

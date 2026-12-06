@@ -830,6 +830,8 @@ export default function App() {
   const [historicalFlights, setHistoricalFlights] = useState([])
   const [liveFlights, setLiveFlights] = useState([])
   const [snapshotArchive, setSnapshotArchive] = useState({ snapshot_count: 0, snapshots: [], latest_data: [], latest_snapshot: null })
+  const [anomalyReport, setAnomalyReport] = useState({ status: 'NOT_RUN', anomalies: [], transition_count: 0 })
+  const [modelLiveSummary, setModelLiveSummary] = useState({ count: 0, freshness: null })
   const [freshness, setFreshness] = useState(null)
   const [selectedIcao, setSelectedIcao] = useState(null)
   const [selectedTrack, setSelectedTrack] = useState(null)
@@ -858,7 +860,7 @@ export default function App() {
     if (manual) setRefreshing(true)
     try {
       const [historyRes, live, snapshotsRes, healthRes, qualityRes, densityRes, airportRes,
-        lineageRes, metricsRes] = await Promise.all([
+        lineageRes, metricsRes, modelOverviewRes] = await Promise.all([
         fetch(`${API_BASE}/flights/opensky-history?limit=10000`, { headers }),
         fetch(`${API_BASE}/flights/active?limit=20000`, { headers }),
         fetch(`${API_BASE}/flights/snapshots?limit=168`, { headers }),
@@ -868,6 +870,7 @@ export default function App() {
         fetch(`${API_BASE}/marts/airport-dimension?limit=500`, { headers }),
         fetch(`${API_BASE}/lineage/runs?limit=20`, { headers }),
         fetch(`${API_BASE}/metrics`),
+        fetch(`${API_BASE}/ml/overview`, { headers }),
       ])
       if (!live.ok) {
         setApiError('Data belum tersedia. Pastikan API dan pipeline berjalan.')
@@ -881,6 +884,11 @@ export default function App() {
       }
       if (historyRes.ok) setHistoricalFlights((await historyRes.json()).data || [])
       if (snapshotsRes.ok) setSnapshotArchive(await snapshotsRes.json())
+      if (modelOverviewRes.ok) {
+        const overview = await modelOverviewRes.json()
+        setAnomalyReport(overview.batch || {})
+        setModelLiveSummary(overview.live || { count: 0, freshness: null })
+      }
       if (healthRes.ok) {
         const json = await healthRes.json()
         setHealth(json)
@@ -1130,7 +1138,6 @@ export default function App() {
   const tabs = [
     { id: 'live', label: 'Live', icon: Plane },
     { id: 'snapshots', label: 'Arsip posisi', icon: History },
-    { id: 'batch', label: 'Arsip OpenSky', icon: Database },
     { id: 'ml', label: 'Model', icon: Cpu },
     { id: 'architecture', label: 'Arsitektur', icon: Layers },
     { id: 'quality', label: 'Kualitas', icon: ShieldCheck },
@@ -1139,8 +1146,8 @@ export default function App() {
   const heading = {
     live: { kicker: 'Live stream · OpenSky', title: 'Penerbangan langsung', sub: 'Posisi pesawat diperbarui tiap 30 detik dari sumber terbuka.' },
     snapshots: { kicker: 'Arsip per jam · OpenSky', title: 'Riwayat posisi Indonesia', sub: 'Snapshot posisi pesawat yang diarsipkan setiap jam; histori mulai saat job aktif.' },
-    batch: { kicker: 'Batch · OpenSky Indonesia', title: 'Arsip posisi pesawat', sub: 'Jelajahi snapshot historis posisi pesawat yang direkam per jam.' },
-    ml: { kicker: 'Machine learning · Indonesia', title: 'Kesiapan model Indonesia', sub: 'Cakupan OpenSky saat ini mendukung pemantauan penerbangan, belum prediksi delay.' },
+    batch: { kicker: 'Arsip sekunder · OpenSky Indonesia', title: 'Riwayat penerbangan bandara', sub: 'Ringkasan arrival dan departure dari bandara utama Indonesia.' },
+    ml: { kicker: 'Machine learning · Indonesia', title: 'Prototipe deteksi anomali', sub: 'Mencari transisi posisi yang jarang dari state stream OpenSky Indonesia.' },
     architecture: { kicker: 'Alur platform', title: 'Dari sumber data ke keputusan', sub: 'Empat lapis pengolahan yang dipakai dashboard ini, dari sumber terbuka sampai layanan.' },
     quality: { kicker: 'Governance · Indonesia', title: 'Kualitas & kesehatan data', sub: 'Validasi live stream dan arsip OpenSky yang tercakup wilayah Indonesia.' },
   }[tab]
@@ -1194,8 +1201,11 @@ export default function App() {
               <p className="page-sub">{heading.sub}</p>
             </div>
             <div className="page-meta">
-              <span className="badge"><span className="meta-label">MODEL INDONESIA</span> belum tersedia</span>
+              <span className="badge"><span className="meta-label">{tab === 'ml' ? 'MODEL BATCH' : 'MODEL INDONESIA'}</span> {tab === 'ml'
+                ? anomalyReport.status === 'PROTOTYPE_READY' ? 'Isolation Forest · prototipe' : 'menunggu batch'
+                : tab === 'batch' ? 'arsip sekunder' : 'prediksi delay belum tersedia'}</span>
               <span className="badge"><span className="meta-label">DATA</span> {freshness ? `${freshness} lalu` : 'menunggu'}</span>
+              {tab === 'batch' && <button type="button" className="button button-quiet" onClick={() => setTab('snapshots')}>Kembali ke arsip posisi</button>}
             </div>
           </div>
         )}
@@ -1243,6 +1253,10 @@ export default function App() {
                 </tr>)}</tbody>
               </table></div> : <p className="empty-note">Belum ada posisi yang diarsipkan.</p>}
             </Panel>
+            <Panel kicker="Arsip sekunder" title="Riwayat penerbangan per bandara"
+              action={<button type="button" className="button button-quiet" onClick={() => setTab('batch')}>Buka riwayat <ArrowRight size={13} /></button>}>
+              <div className="recon-row"><Database size={13} /><span>{num(historicalFlights.length)} ringkasan kedatangan/keberangkatan dari {num(new Set(historicalFlights.map((flight) => flight.airport_icao)).size)} bandara. Data ini melengkapi arsip posisi, tetapi tidak berisi lintasan.</span></div>
+            </Panel>
           </div>
         )}
 
@@ -1266,33 +1280,43 @@ export default function App() {
 
         {tab === 'ml' && (
           <section className="stat-strip">
-            <Stat icon={Database} label="Penerbangan historis" value={num(historicalFlights.length)} unit="baris" hint="OpenSky · bandara utama Indonesia" />
-            <Stat icon={MapPin} label="Bandara dengan data" value={num(modelAirportRows.length)} hint="Arrival/departure terarsip" />
-            <Stat icon={History} label="Snapshot posisi" value={num(snapshotArchive.snapshot_count)} hint="State dalam geofence Indonesia" />
-            <Stat icon={ShieldCheck} label="Label delay" value="Belum ada" hint="Jadwal dan waktu aktual belum tersedia" />
+            <Stat icon={Activity} label="Pesawat live" value={num(modelLiveSummary.count)} unit="pesawat" hint={modelLiveSummary.freshness ? `Data terbaru ${modelLiveSummary.freshness} lalu` : 'Status dari stream Indonesia'} />
+            <Stat icon={Database} label="Transisi batch" value={num(anomalyReport.transition_count)} hint="Dibentuk dari state berurutan di Bronze" />
+            <Stat icon={ShieldCheck} label="Pola ditandai" value={num(anomalyReport.anomaly_count)} hint="Kandidat untuk ditinjau; bukan alarm keselamatan" />
+            <Stat icon={Clock} label="Batch" value={anomalyReport.status === 'PROTOTYPE_READY' ? 'Siap' : anomalyReport.status === 'NOT_RUN' ? 'Menunggu' : 'Data kurang'} hint={anomalyReport.batch_finished_at ? `Terakhir ${new Date(anomalyReport.batch_finished_at).toLocaleString('id-ID')}` : 'Jadwal harian'} />
           </section>
         )}
 
         {tab === 'ml' && (
           <div className="stack">
-            <div className="grid-two">
-              <Panel kicker="Status model" title="Prediksi delay Indonesia belum tersedia"
-                action={<span className="badge badge-warn">BELUM DAPAT DILATIH</span>}>
-                <p className="panel-copy">Arsip OpenSky mencatat bandara, pesawat, dan waktu pertama/terakhir terdeteksi. Data itu tidak menyertakan jadwal penerbangan atau waktu aktual resmi, jadi label keterlambatan belum bisa dihitung.</p>
-                <div className="notice notice-warn">Model dan eksperimen lama memakai data BTS Amerika Serikat. Hasilnya tidak ditampilkan atau dipakai sebagai prediksi untuk Indonesia.</div>
-                <p className="panel-foot">Data saat ini tetap berguna untuk menghitung aktivitas arrival/departure per bandara dan memantau snapshot posisi.</p>
-              </Panel>
-
-              <Panel kicker="Kebutuhan data" title="Yang diperlukan sebelum training">
-                <ul className="model-requirements">
-                  <li><b>Kunci penerbangan dan rute</b><span>Untuk mencocokkan jadwal dengan penerbangan yang benar.</span></li>
-                  <li><b>Waktu jadwal</b><span>Jadwal keberangkatan dan kedatangan.</span></li>
-                  <li><b>Waktu aktual</b><span>Waktu keberangkatan dan kedatangan aktual untuk menghitung label delay.</span></li>
-                  <li><b>Cakupan yang beragam</b><span>Berbagai bandara, rute, dan tanggal agar evaluasi tidak hanya mewakili satu kondisi.</span></li>
-                </ul>
-                <p className="panel-foot">Belum ada angka minimum baris yang ditetapkan. Kualitas label dan cakupan data perlu dipastikan lebih dulu.</p>
-              </Panel>
-            </div>
+            <Panel kicker="OpenSky stream · Indonesia" title="Transisi yang perlu ditinjau"
+              action={anomalyReport.anomalies?.length ? <button type="button" className="button button-quiet" onClick={() => downloadCsv(anomalyReport.anomalies, [
+                { key: 'event_time', label: 'Waktu UTC' }, { key: 'icao24', label: 'ICAO24' },
+                { key: 'callsign', label: 'Callsign' }, { key: 'anomaly_score', label: 'Skor anomali' },
+                { key: 'speed_gap_kmh', label: 'Selisih kecepatan km/jam' },
+                { key: 'altitude_rate_mps', label: 'Laju altitude m/s' },
+                { key: 'turn_rate_deg_s', label: 'Laju belok derajat/s' },
+              ], 'opensky-indonesia-anomali.csv')}><Download size={13} /> Ekspor CSV</button> : null}>
+              <div className="recon-row"><Info size={13} /><span>{anomalyReport.notice || anomalyReport.message || 'Isolation Forest tanpa label membandingkan perubahan posisi, kecepatan, ketinggian, dan arah.'} {anomalyReport.reported_count < anomalyReport.anomaly_count ? `Ditampilkan ${num(anomalyReport.reported_count)} skor tertinggi dari ${num(anomalyReport.anomaly_count)} kandidat.` : ''}</span></div>
+              {anomalyReport.anomalies?.length ? (
+                <div className="table-wrap"><table className="data-table"><thead><tr>
+                  <th>Waktu UTC</th><th>ICAO24</th><th>Callsign</th><th>Skor</th>
+                  <th>Selisih kecepatan</th><th>Laju ketinggian</th><th>Laju belok</th>
+                </tr></thead><tbody>{anomalyReport.anomalies.map((row, index) => <tr key={`${row.icao24}-${row.event_time}-${index}`}>
+                  <td>{row.event_time ? new Date(row.event_time).toLocaleString('id-ID') : '—'}</td>
+                  <td className="mono">{row.icao24}</td><td>{row.callsign || '—'}</td>
+                  <td className="mono">{num(row.anomaly_score, 4)}</td>
+                  <td className="mono">{num(row.speed_gap_kmh, 1)} km/jam</td>
+                  <td className="mono">{num(row.altitude_rate_mps, 1)} m/s</td>
+                  <td className="mono">{num(row.turn_rate_deg_s, 3)}°/s</td>
+                </tr>)}</tbody></table></div>
+              ) : <p className="empty-note">{anomalyReport.status === 'NOT_RUN'
+                ? 'Batch menunggu dijalankan oleh service scheduler dari arsip Bronze.'
+                : anomalyReport.status === 'INSUFFICIENT_DATA'
+                  ? 'Belum terkumpul cukup pasangan state berurutan untuk analisis.'
+                  : 'Belum ada kandidat anomali pada hasil analisis.'}</p>}
+              <p className="panel-foot">Stream memberi status terkini; batch membaca ulang arsip Bronze dan dijalankan terjadwal setiap {num((anomalyReport.batch_interval_sec || 86400) / 3600, 0)} jam. Kedua hasil disajikan berdampingan.</p>
+            </Panel>
 
             <Panel kicker="OpenSky · Indonesia" title="Aktivitas arsip per bandara">
               <div className="recon-row"><Info size={13} /><span>Ini ringkasan kedatangan dan keberangkatan yang terdeteksi OpenSky, bukan jadwal, rute lengkap, atau indikator keterlambatan.</span></div>

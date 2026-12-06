@@ -42,6 +42,7 @@ MODEL_FEATURES: list[str] = FEATURES
 MODEL_VERSION = "v2_random_forest"
 REGISTRY = GOLD_DIR / "model_registry.json"
 PREDICTIONS = GOLD_DIR / "predictions.jsonl"
+ANOMALY_REPORT = GOLD_DIR / "opensky_anomaly_report.json"
 
 
 def _load_model() -> None:
@@ -435,6 +436,42 @@ def get_predictions(limit: int = Query(50, ge=1, le=500),
                     role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
     rows = read_jsonl(PREDICTIONS)
     return {"count": len(rows), "returned": min(limit, len(rows)), "data": rows[-limit:]}
+
+
+@app.get("/api/v1/ml/anomalies", tags=["ML Governance"])
+def get_anomaly_report(role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
+    """Return the latest scheduled Indonesia trajectory anomaly report."""
+    if not ANOMALY_REPORT.exists():
+        return {"status": "NOT_RUN", "scope": "Indonesia", "transition_count": 0,
+                "anomaly_count": 0, "anomalies": [],
+                "message": "Jalankan python -m src.ml.detect_anomalies untuk membuat analisis pertama."}
+    try:
+        return json.loads(ANOMALY_REPORT.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=503, detail="Laporan prototipe anomali tidak dapat dibaca")
+
+
+@app.get("/api/v1/ml/overview", tags=["ML Governance"])
+def get_ml_overview(role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
+    """Serve the stream's latest live view beside the batch view derived from Bronze."""
+    live = read_latest(GOLD_DIR / "active_flights_mart")
+    if not live.empty and {"latitude", "longitude"}.issubset(live.columns):
+        live = live[live.apply(
+            lambda row: in_indonesia(row["latitude"], row["longitude"]), axis=1,
+        )].reset_index(drop=True)
+    try:
+        batch = json.loads(ANOMALY_REPORT.read_text(encoding="utf-8")) if ANOMALY_REPORT.exists() else {
+            "status": "NOT_RUN", "scope": "Indonesia", "transition_count": 0,
+            "anomaly_count": 0, "anomalies": [],
+            "message": "Menunggu batch terjadwal membaca Bronze stream.",
+        }
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=503, detail="Laporan batch tidak dapat dibaca")
+    return {
+        "scope": "Indonesia",
+        "live": {"count": len(live), "freshness": _freshness(live)},
+        "batch": batch,
+    }
 
 
 @app.get("/api/v1/metrics", response_class=PlainTextResponse, tags=["System"])
