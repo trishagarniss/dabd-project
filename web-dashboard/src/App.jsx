@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import {
   Activity, ArrowRight, ArrowUp, ChevronRight, Clock, Cpu, Database, Download,
   Gauge, Globe, History, Info, Layers, MapPin, Minus, Plane, Plus, RefreshCw, Route, Search,
-  ShieldCheck, SlidersHorizontal, Sparkles, Timer, X,
+  ShieldCheck, SlidersHorizontal, Timer, X,
 } from 'lucide-react'
 import L from 'leaflet'
 import { MapContainer, Polyline, TileLayer, ZoomControl, useMap } from 'react-leaflet'
@@ -16,8 +16,6 @@ const SERVICE_LINKS = [
 ]
 const DEMO_KEYS = {
   viewer: 'demo-viewer-key',
-  operator: 'demo-operator-key',
-  admin: 'demo-admin-key',
 }
 
 const num = (value, digits = 0) => {
@@ -71,7 +69,7 @@ const FLOW_STEPS = [
     meta: 'parquet berversi · lineage',
   },
   {
-    icon: Gauge, title: 'Serving', text: 'FastAPI, peta live, prediksi, metrik.',
+    icon: Gauge, title: 'Serving', text: 'FastAPI, peta live, dan metrik.',
     meta: 'RBAC · REST · observability',
   },
 ]
@@ -479,7 +477,7 @@ function LiveTable({ flights, allCount, selected, onSelect, open, onToggle }) {
   )
 }
 
-function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, onOpenModel, fleet, route, routeLoading, open, onToggle }) {
+function AircraftDetail({ flight, airports, freshness, onOpenModel, fleet, route, routeLoading, open, onToggle }) {
   const nearest = useMemo(() => {
     const lat = Number(flight?.latitude)
     const lon = Number(flight?.longitude)
@@ -574,13 +572,13 @@ function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, o
             </div>
 
             <div className="detail-section">
-              <p className="detail-label">Model terkait</p>
+              <p className="detail-label">Prediksi delay Indonesia</p>
               <div className="detail-model">
                 <div>
-                  <b className="mono">{modelVersion}</b>
-                  <p className="detail-hint">RMSE terbaik {Number.isFinite(bestRmse) ? num(bestRmse, 2) : '—'} menit</p>
+                  <b>Belum tersedia</b>
+                  <p className="detail-hint">Belum ada label jadwal dan waktu aktual untuk melatih model Indonesia.</p>
                 </div>
-                <button type="button" className="button button-quiet" onClick={onOpenModel}>Buka model</button>
+                <button type="button" className="button button-quiet" onClick={onOpenModel}>Lihat kesiapan</button>
               </div>
             </div>
           </div>
@@ -590,7 +588,7 @@ function AircraftDetail({ flight, airports, freshness, modelVersion, bestRmse, o
 }
 
 function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airports,
-  modelVersion, bestRmse, onOpenModel, selectedTrack, trackLoading }) {
+  onOpenModel, selectedTrack, trackLoading }) {
   const [query, setQuery] = useState('')
   const [country, setCountry] = useState('ALL')
   const [status, setStatus] = useState('ALL')
@@ -698,7 +696,7 @@ function LiveWorkspace({ tracks, allCount, freshness, selected, onSelect, airpor
 
         {selectedFlight && (
           <AircraftDetail flight={selectedFlight} airports={airports} freshness={freshness}
-            modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={onOpenModel} fleet={tracks}
+            onOpenModel={onOpenModel} fleet={tracks}
             route={selectedTrack} routeLoading={trackLoading}
             open={panels.detail} onToggle={() => togglePanel('detail')} />
         )}
@@ -828,14 +826,10 @@ function DetailDrawer({ detail, onClose }) {
 
 export default function App() {
   const [tab, setTab] = useState('live')
-  const [role, setRole] = useState('operator')
   const [flights, setFlights] = useState([])
   const [historicalFlights, setHistoricalFlights] = useState([])
   const [liveFlights, setLiveFlights] = useState([])
   const [snapshotArchive, setSnapshotArchive] = useState({ snapshot_count: 0, snapshots: [], latest_data: [], latest_snapshot: null })
-  const [experiments, setExperiments] = useState([])
-  const [champion, setChampion] = useState(null)
-  const [modelVersion, setModelVersion] = useState('—')
   const [freshness, setFreshness] = useState(null)
   const [selectedIcao, setSelectedIcao] = useState(null)
   const [selectedTrack, setSelectedTrack] = useState(null)
@@ -852,37 +846,26 @@ export default function App() {
   const [airportCount, setAirportCount] = useState(0)
   const [airportLoaded, setAirportLoaded] = useState(0)
   const [airportRows, setAirportRows] = useState([])
-  const [predictionCount, setPredictionCount] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [apiError, setApiError] = useState('')
-  const [prediction, setPrediction] = useState(null)
-  const [predictionError, setPredictionError] = useState(null)
-  const [predictions, setPredictions] = useState([])
   const [lineageRuns, setLineageRuns] = useState([])
   const [lineage, setLineage] = useState(null)
   const [metrics, setMetrics] = useState(null)
   const [detail, setDetail] = useState(null)
-  const [form, setForm] = useState({
-    input_record_id: 'FL_2024_00001', distance_km: 820.5, hour_of_day: 14,
-    day_of_week: 2, month: 1, dep_delay_min: 5, taxi_out_min: 18, crs_elapsed_min: 140,
-  })
-
-  const headers = useMemo(() => ({ 'x-api-key': DEMO_KEYS[role] }), [role])
+  const headers = useMemo(() => ({ 'x-api-key': DEMO_KEYS.viewer }), [])
 
   const fetchData = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true)
     try {
-      const [historyRes, live, snapshotsRes, exp, healthRes, qualityRes, densityRes, airportRes,
-        predictionRes, lineageRes, metricsRes] = await Promise.all([
+      const [historyRes, live, snapshotsRes, healthRes, qualityRes, densityRes, airportRes,
+        lineageRes, metricsRes] = await Promise.all([
         fetch(`${API_BASE}/flights/opensky-history?limit=10000`, { headers }),
         fetch(`${API_BASE}/flights/active?limit=20000`, { headers }),
         fetch(`${API_BASE}/flights/snapshots?limit=168`, { headers }),
-        fetch(`${API_BASE}/ml/experiments`, { headers }),
         fetch(`${API_BASE}/health`),
         fetch(`${API_BASE}/quality/report`, { headers }),
         fetch(`${API_BASE}/marts/airspace-density`, { headers }),
         fetch(`${API_BASE}/marts/airport-dimension?limit=500`, { headers }),
-        fetch(`${API_BASE}/ml/predictions?limit=500`, { headers }),
         fetch(`${API_BASE}/lineage/runs?limit=20`, { headers }),
         fetch(`${API_BASE}/metrics`),
       ])
@@ -898,15 +881,9 @@ export default function App() {
       }
       if (historyRes.ok) setHistoricalFlights((await historyRes.json()).data || [])
       if (snapshotsRes.ok) setSnapshotArchive(await snapshotsRes.json())
-      if (exp.ok) {
-        const json = await exp.json()
-        setExperiments(json.experiments || [])
-        setChampion(json.champion || null)
-      }
       if (healthRes.ok) {
         const json = await healthRes.json()
         setHealth(json)
-        setModelVersion(json.model_version || '—')
       }
       if (qualityRes.ok) {
         const json = await qualityRes.json()
@@ -921,11 +898,6 @@ export default function App() {
         setAirportCount(json.count || 0)
         setAirportLoaded(json.returned || 0)
         setAirportRows(json.data || [])
-      }
-      if (predictionRes.ok) {
-        const json = await predictionRes.json()
-        setPredictionCount(json.count || 0)
-        setPredictions((json.data || []).slice(-8))
       }
       if (lineageRes.ok) {
         const json = await lineageRes.json()
@@ -942,7 +914,6 @@ export default function App() {
         const value = (line) => (line ? Number(line.trim().split(/\s+/).at(-1)) : null)
         setMetrics({
           errors403: value(find('fdp_api_errors_total{', 'status_code="403"')),
-          inference: value(find('fdp_inference_total{', 'status="SUCCESS"')),
           cpu: value(find('fdp_cpu_percent ')),
           memory: value(find('fdp_memory_mb ')),
           disk: value(find('fdp_disk_free_mb ')),
@@ -1112,40 +1083,8 @@ export default function App() {
     setDateEnd('2024-01-14')
   }
 
-  const loadExample = () => {
-    const row = flights.find((f) => Number.isFinite(Number(f.distance_km)))
-    if (!row) return
-    setForm({
-      input_record_id: row.flight_record_id,
-      distance_km: Number(row.distance_km),
-      hour_of_day: Number(row.hour_of_day),
-      day_of_week: Number(row.day_of_week),
-      month: Number(row.month),
-      dep_delay_min: Number(row.dep_delay_min),
-      taxi_out_min: Number(row.taxi_out_min),
-      crs_elapsed_min: Number(row.crs_elapsed_min),
-    })
-  }
-
   const openFlightDetail = (title, sub, rows) => setDetail({
     kicker: 'Detail penerbangan', title, sub, columns: flightColumns, rows,
-  })
-
-  const openExperiment = (exp) => setDetail({
-    kicker: 'Detail eksperimen',
-    title: `${exp.model_version} · ${exp.model_type}`,
-    sub: `${exp.run_id} · ${exp.tracking_tool}`,
-    facts: [
-      ['RMSE', num(exp.metrics?.RMSE, 4)],
-      ['MAE', num(exp.metrics?.MAE, 4)],
-      ['R²', num(exp.metrics?.R2_Score, 4)],
-      ['Dataset version', exp.dataset_version],
-      ['Baris dataset', num(exp.dataset_rows)],
-      ['Split', `${num(Number(exp.test_size) * 100, 0)}% uji · seed ${exp.split_seed}`],
-      ['Dicatat', exp.logged_at ? new Date(exp.logged_at).toLocaleString('id-ID') : '—'],
-      ['Hyperparameter', Object.entries(exp.hyperparameters || {}).map(([k, v]) => `${k}=${v}`).join(' · ') || '—'],
-      ['Artefak', exp.artifact_path?.split('/').at(-1) || '—'],
-    ],
   })
 
   const openQualityDetail = (report) => setDetail({
@@ -1165,30 +1104,6 @@ export default function App() {
     ],
   })
 
-  const handlePredict = async (event) => {
-    event.preventDefault()
-    setPredictionError(null)
-    try {
-      const response = await fetch(`${API_BASE}/ml/predict-delay`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
-      })
-      const data = await response.json()
-      if (!response.ok) throw new Error(data.detail || 'Prediksi gagal')
-      setPrediction(data)
-    } catch (error) {
-      setPredictionError(error.message || String(error))
-      setPrediction(null)
-    }
-  }
-
-  const championVersion = champion?.model_version || experiments[0]?.model_version || '—'
-  const worstRmse = Math.max(...experiments.map((exp) => Number(exp.metrics?.RMSE || 0)), 1)
-  const bestRmse = experiments.length
-    ? Math.min(...experiments.map((exp) => Number(exp.metrics?.RMSE)).filter(Number.isFinite))
-    : NaN
-
   const qualityLatest = useMemo(() => {
     const latest = new Map()
     quality.forEach((report) => {
@@ -1197,6 +1112,20 @@ export default function App() {
     })
     return [...latest.values()]
   }, [quality])
+
+  const modelAirportRows = useMemo(() => {
+    const grouped = new Map()
+    historicalFlights.forEach((flight) => {
+      const code = flight.airport_icao || '—'
+      const row = grouped.get(code) || { airport: code, arrivals: 0, departures: 0 }
+      if (flight.movement === 'arrival') row.arrivals += 1
+      if (flight.movement === 'departure') row.departures += 1
+      grouped.set(code, row)
+    })
+    return [...grouped.values()]
+      .map((row) => ({ ...row, total: row.arrivals + row.departures }))
+      .sort((a, b) => b.total - a.total)
+  }, [historicalFlights])
 
   const tabs = [
     { id: 'live', label: 'Live', icon: Plane },
@@ -1211,21 +1140,10 @@ export default function App() {
     live: { kicker: 'Live stream · OpenSky', title: 'Penerbangan langsung', sub: 'Posisi pesawat diperbarui tiap 30 detik dari sumber terbuka.' },
     snapshots: { kicker: 'Arsip per jam · OpenSky', title: 'Riwayat posisi Indonesia', sub: 'Snapshot posisi pesawat yang diarsipkan setiap jam; histori mulai saat job aktif.' },
     batch: { kicker: 'Batch · OpenSky Indonesia', title: 'Arsip posisi pesawat', sub: 'Jelajahi snapshot historis posisi pesawat yang direkam per jam.' },
-    ml: { kicker: 'Machine learning', title: 'Prediksi keterlambatan', sub: 'Bandingkan eksperimen dan uji model juara langsung dari sini.' },
+    ml: { kicker: 'Machine learning · Indonesia', title: 'Kesiapan model Indonesia', sub: 'Cakupan OpenSky saat ini mendukung pemantauan penerbangan, belum prediksi delay.' },
     architecture: { kicker: 'Alur platform', title: 'Dari sumber data ke keputusan', sub: 'Empat lapis pengolahan yang dipakai dashboard ini, dari sumber terbuka sampai layanan.' },
     quality: { kicker: 'Governance · Indonesia', title: 'Kualitas & kesehatan data', sub: 'Validasi live stream dan arsip OpenSky yang tercakup wilayah Indonesia.' },
   }[tab]
-
-  const fieldLabels = {
-    input_record_id: 'ID rekaman',
-    distance_km: 'Jarak (km)',
-    hour_of_day: 'Jam (0–23)',
-    day_of_week: 'Hari (0–6)',
-    month: 'Bulan (1–12)',
-    dep_delay_min: 'Delay berangkat (mnt)',
-    taxi_out_min: 'Taxi out (mnt)',
-    crs_elapsed_min: 'Durasi terjadwal (mnt)',
-  }
 
   return (
     <div className="app-shell">
@@ -1276,7 +1194,7 @@ export default function App() {
               <p className="page-sub">{heading.sub}</p>
             </div>
             <div className="page-meta">
-              <span className="badge"><span className="meta-label">MODEL</span> {modelVersion}</span>
+              <span className="badge"><span className="meta-label">MODEL INDONESIA</span> belum tersedia</span>
               <span className="badge"><span className="meta-label">DATA</span> {freshness ? `${freshness} lalu` : 'menunggu'}</span>
             </div>
           </div>
@@ -1337,7 +1255,7 @@ export default function App() {
         {tab === 'live' && (
           <LiveWorkspace tracks={liveTracks} allCount={liveTracks.length} freshness={freshness}
             selected={selectedIcao} onSelect={setSelectedIcao} airports={airportRows}
-            modelVersion={modelVersion} bestRmse={bestRmse} onOpenModel={() => setTab('ml')}
+            onOpenModel={() => setTab('ml')}
             selectedTrack={selectedTrack} trackLoading={trackLoading} />
         )}
 
@@ -1348,122 +1266,48 @@ export default function App() {
 
         {tab === 'ml' && (
           <section className="stat-strip">
-            <Stat icon={Cpu} label="Model juara" value={championVersion} hint="Dari model_registry.json" />
-            <Stat icon={Gauge} label="RMSE terbaik" value={num(bestRmse, 2)} unit="mnt" hint="Semakin kecil semakin baik" />
-            <Stat icon={Layers} label="Eksperimen" value={num(experiments.length)} hint="Tracking lokal sepadan MLflow" />
-            <Stat icon={History} label="Prediksi tersimpan" value={num(predictionCount)} hint="Audit inference di Gold" />
+            <Stat icon={Database} label="Penerbangan historis" value={num(historicalFlights.length)} unit="baris" hint="OpenSky · bandara utama Indonesia" />
+            <Stat icon={MapPin} label="Bandara dengan data" value={num(modelAirportRows.length)} hint="Arrival/departure terarsip" />
+            <Stat icon={History} label="Snapshot posisi" value={num(snapshotArchive.snapshot_count)} hint="State dalam geofence Indonesia" />
+            <Stat icon={ShieldCheck} label="Label delay" value="Belum ada" hint="Jadwal dan waktu aktual belum tersedia" />
           </section>
         )}
 
         {tab === 'ml' && (
           <div className="stack">
             <div className="grid-two">
-            <Panel kicker="Model juara" title="Perbandingan eksperimen"
-              action={<span className="badge badge-accent"><Cpu size={11} /> {championVersion}</span>}>
-              <div className="experiment-list">
-                {experiments.map((exp) => {
-                  const rmse = Number(exp.metrics?.RMSE || 0)
-                  const isChampion = exp.model_version === championVersion
-                  return (
-                    <div key={exp.run_id || exp.model_version} className={`experiment tip clickable ${isChampion ? 'experiment-champion' : ''}`}
-                      role="button" tabIndex={0} aria-label={`Lihat detail eksperimen ${exp.model_version}`}
-                      data-tip="Klik untuk hyperparameter, seed, dan artefak"
-                      onClick={() => openExperiment(exp)} onKeyDown={onActivate(() => openExperiment(exp))}>
-                      <div className="experiment-head">
-                        <div><b className="mono">{exp.model_version}</b><span>{exp.model_type}</span>
-                          {isChampion && <span className="badge badge-accent">JUARA</span>}</div>
-                        <div className="experiment-metrics mono">
-                          <span>RMSE <b>{num(rmse, 2)}</b></span>
-                          <span>MAE <b>{num(exp.metrics?.MAE, 2)}</b></span>
-                          <span>R² <b>{num(exp.metrics?.R2_Score, 3)}</b></span>
-                        </div>
-                      </div>
-                      <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(6, (rmse / worstRmse) * 100)}%` }} /></div>
-                    </div>
-                  )
-                })}
-                {!experiments.length && <p className="empty-note">Belum ada hasil eksperimen. Jalankan retraining lebih dulu.</p>}
-              </div>
-              <p className="panel-foot">Juara dipilih dari RMSE terkecil, dicatat di data/gold/model_registry.json. Klik eksperimen untuk melihat detailnya.</p>
-            </Panel>
+              <Panel kicker="Status model" title="Prediksi delay Indonesia belum tersedia"
+                action={<span className="badge badge-warn">BELUM DAPAT DILATIH</span>}>
+                <p className="panel-copy">Arsip OpenSky mencatat bandara, pesawat, dan waktu pertama/terakhir terdeteksi. Data itu tidak menyertakan jadwal penerbangan atau waktu aktual resmi, jadi label keterlambatan belum bisa dihitung.</p>
+                <div className="notice notice-warn">Model dan eksperimen lama memakai data BTS Amerika Serikat. Hasilnya tidak ditampilkan atau dipakai sebagai prediksi untuk Indonesia.</div>
+                <p className="panel-foot">Data saat ini tetap berguna untuk menghitung aktivitas arrival/departure per bandara dan memantau snapshot posisi.</p>
+              </Panel>
 
-            <Panel kicker="Inference" title="Coba prediksi delay">
-              <form onSubmit={handlePredict} className="predict-form">
-                <label className="field">
-                  <span>Hak akses demo</span>
-                  <select className="select-field" value={role} onChange={(e) => setRole(e.target.value)}>
-                    <option value="viewer">viewer (hanya lihat)</option>
-                    <option value="operator">operator (boleh prediksi)</option>
-                    <option value="admin">admin</option>
-                  </select>
-                </label>
-                {Object.entries(form).map(([key, value]) => (
-                  <label key={key} className={`field ${key === 'input_record_id' ? 'field-wide' : ''}`}>
-                    <span>{fieldLabels[key] || key.replaceAll('_', ' ')}</span>
-                    <input type={typeof value === 'number' ? 'number' : 'text'} step="any" value={value}
-                      onChange={(e) => setForm((prev) => ({ ...prev, [key]: typeof value === 'number' ? Number(e.target.value) : e.target.value }))} />
-                  </label>
-                ))}
-                <button type="button" className="button button-quiet field-wide" onClick={loadExample}>
-                  <Info size={13} /> Isi contoh dari data batch
-                </button>
-                <button type="submit" className="button button-primary field-wide"><Sparkles size={14} /> Prediksi delay</button>
-              </form>
+              <Panel kicker="Kebutuhan data" title="Yang diperlukan sebelum training">
+                <ul className="model-requirements">
+                  <li><b>Kunci penerbangan dan rute</b><span>Untuk mencocokkan jadwal dengan penerbangan yang benar.</span></li>
+                  <li><b>Waktu jadwal</b><span>Jadwal keberangkatan dan kedatangan.</span></li>
+                  <li><b>Waktu aktual</b><span>Waktu keberangkatan dan kedatangan aktual untuk menghitung label delay.</span></li>
+                  <li><b>Cakupan yang beragam</b><span>Berbagai bandara, rute, dan tanggal agar evaluasi tidak hanya mewakili satu kondisi.</span></li>
+                </ul>
+                <p className="panel-foot">Belum ada angka minimum baris yang ditetapkan. Kualitas label dan cakupan data perlu dipastikan lebih dulu.</p>
+              </Panel>
+            </div>
 
-              <div className="predict-result">
-                {prediction && (() => {
-                  const value = Number(prediction.predicted_delay_min)
-                  const late = value > 15
-                  return (
-                    <div className={`result-box ${late ? 'result-warn' : 'result-ok'}`}>
-                      <p className="kicker">Perkiraan keterlambatan</p>
-                      <div className="result-value"><span className="mono">{num(value, 1)}</span> menit
-                        <span className={`badge ${late ? 'badge-warn' : 'badge-ok'}`}>{late ? 'terlambat' : 'tepat waktu'}</span></div>
-                      <p className="panel-foot">model {prediction.model_version} · nilai model {num(prediction.score, 2)} mnt dibatasi minimum 0 · rekaman {prediction.input_record_id}</p>
-                    </div>
-                  )
-                })()}
-                {predictionError && <div className="notice notice-error">Ditolak API: {predictionError}</div>}
-                {!prediction && !predictionError && <p className="empty-note">Prediksi memakai kunci operator/admin. Pilih <b>viewer</b> jika ingin melihat penolakan 403 sebagai bukti RBAC.</p>}
-              </div>
+            <Panel kicker="OpenSky · Indonesia" title="Aktivitas arsip per bandara">
+              <div className="recon-row"><Info size={13} /><span>Ini ringkasan kedatangan dan keberangkatan yang terdeteksi OpenSky, bukan jadwal, rute lengkap, atau indikator keterlambatan.</span></div>
+              {modelAirportRows.length ? (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead><tr><th>Bandara ICAO</th><th>Kedatangan</th><th>Keberangkatan</th><th>Total teramati</th></tr></thead>
+                    <tbody>{modelAirportRows.map((row) => (
+                      <tr key={row.airport}><td className="mono">{row.airport}</td><td className="mono">{num(row.arrivals)}</td><td className="mono">{num(row.departures)}</td><td className="mono">{num(row.total)}</td></tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : <p className="empty-note">Belum ada arsip penerbangan OpenSky Indonesia.</p>}
+              <p className="panel-foot">Jumlah mengikuti hasil yang tersedia dari bandara besar/menengah Indonesia. OpenSky tidak menjamin seluruh penerbangan tercatat.</p>
             </Panel>
-          </div>
-
-          <div className="grid-two">
-            <Panel kicker="Audit inference" title="Riwayat prediksi"
-              action={<span className="badge">{num(predictionCount)} tersimpan</span>}>
-              <div className="table-wrap table-short">
-                <table className="data-table">
-                  <thead><tr><th>ID rekaman</th><th>Model</th><th>Waktu</th><th>Peran</th><th>Hasil</th></tr></thead>
-                  <tbody>
-                    {predictions.map((row, index) => (
-                      <tr key={`${row.input_record_id}-${row.predicted_at}-${index}`}>
-                        <td className="mono dim">{row.input_record_id}</td>
-                        <td className="mono">{row.model_version}</td>
-                        <td className="mono dim">{row.predicted_at ? new Date(row.predicted_at).toLocaleString('id-ID') : '—'}</td>
-                        <td><span className="badge">{row.role}</span></td>
-                        <td className="mono">{num(row.predicted_delay_min, 1)} mnt</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {!predictions.length && <p className="empty-note">Belum ada inference. Isi form lalu klik “Prediksi delay”.</p>}
-              </div>
-              <p className="panel-foot">8 prediksi terakhir dari /api/v1/ml/predictions; total {num(predictionCount)} rekaman.</p>
-            </Panel>
-
-            <Panel kicker="Kontrak input" title="Fitur yang dikirim ke model">
-              <dl className="kv-list">
-                {['distance_km', 'hour_of_day', 'day_of_week', 'month', 'dep_delay_min', 'taxi_out_min', 'crs_elapsed_min'].map((key) => (
-                  <div key={key}>
-                    <dt>{fieldLabels[key]}</dt>
-                    <dd className="mono">{num(form[key], ['distance_km', 'dep_delay_min', 'taxi_out_min'].includes(key) ? 1 : 0)}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="panel-foot">Urutan fitur mengikuti FEATURES di src/ml/prepare_features.py. ID rekaman hanya penanda, bukan fitur.</p>
-            </Panel>
-          </div>
           </div>
         )}
 
