@@ -1,13 +1,10 @@
-# SkyPulse — Platform Data Penerbangan
+# SkyPulse — Platform Data Penerbangan Indonesia
 
-Platform analitik penerbangan Indonesia yang menerima state OpenSky melalui polling
-stream, menyimpan event mentah ke Bronze, lalu memproses jalur live dan batch dari
-arsip yang sama. Hasilnya disajikan melalui FastAPI dan dashboard React.
+SkyPulse mengolah posisi pesawat OpenSky di wilayah Indonesia melalui dua jalur: stream untuk keadaan terbaru, dan batch terjadwal untuk menghitung ulang deteksi pola lintasan yang jarang dari arsip stream. Hasil live dan batch disajikan melalui FastAPI dan dashboard React.
 
-> **Cakupan:** stream dan batch ML menggunakan posisi OpenSky yang difilter ke wilayah
-> Indonesia. Prototipe ML mendeteksi pola lintasan yang jarang; bukan memprediksi delay.
+> **Cakupan aktif:** data posisi OpenSky yang berada di wilayah Indonesia. Deteksi anomali adalah prototipe untuk membantu peninjauan, bukan prediksi delay atau bukti bahaya. Dataset BTS tidak digunakan oleh alur aktif ini.
 
-## Mulai cepat
+## Menjalankan lokal
 
 ```bash
 # Linux / macOS / Git Bash
@@ -19,144 +16,101 @@ Copy-Item .env.example .env
 docker compose up -d --build
 ```
 
-Compose menjalankan API, stream, dan scheduler batch. Scheduler langsung membuat batch
-pertama dari Bronze, lalu mengulang sesuai `FDP_BATCH_INTERVAL_SEC` (default 24 jam).
-Untuk menjalankan batch sekali secara manual:
+Perintah tersebut menjalankan stack yang didefinisikan di `docker-compose.yml`. Producer mem-poll OpenSky, menyimpan event mentah ke Bronze, dan mengirimkannya ke Redpanda. Scheduler menghitung batch pertama saat mulai, lalu mengulang setiap `FDP_BATCH_INTERVAL_SEC` (default 86.400 detik).
+
+Jalankan batch sekali secara manual:
 
 ```bash
 docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
 ```
 
-Job batch membaca `data/bronze/flight_events_raw.jsonl`, membentuk transisi state
-berturutan, lalu menyimpan ringkasan Isolation Forest ke Gold. Dashboard memuat
-ringkasan batch bersama status pesawat live. Snapshot posisi per jam dan ringkasan
-arrival/departure bandara adalah arsip OpenSky terpisah.
+Alamat lokal:
 
-Alamat layanan:
-
-- Dashboard React: `http://localhost:5173`
-- Dokumentasi API: `http://localhost:8000/docs`
+- Dashboard: `http://localhost:5173`
+- API docs: `http://localhost:8000/docs`
 - Grafana: `http://localhost:3000`
 - Prometheus: `http://localhost:9090`
 - Alertmanager: `http://localhost:9093`
 
-Kunci demo: `demo-viewer-key`, `demo-operator-key`, `demo-admin-key`
-(kirim lewat header `x-api-key`).
+Kunci demo viewer/operator/admin dikonfigurasi melalui `.env`; lihat `.env.example`. Jangan gunakan kunci demo untuk deployment publik.
 
-## Arsitektur
+## Alur data aktif
 
 ```text
-                                  ┌──► Redpanda ──► consumer ──► live view
-OpenSky ──► producer (poll 30 dtk) ──► Bronze
-                                      └──► scheduler batch harian ──► anomaly view
-                                                                      │
-                                             FastAPI overview ◄──────┘
-                                                  │
-                                              React UI
+OpenSky /states/all
+        │ polling 30 detik; filter wilayah Indonesia
+        ▼
+ producer ───────► Bronze: flight_events_raw.jsonl
+        │                         ├──► Redpanda ─► consumer ─► Silver/live serving
+        │                         └──► scheduler batch harian
+        │                                      └──► fitur transisi ─► Isolation Forest ─► Gold report
+        └──────────────────────────────────────────────────────────────────► API/dashboard
 ```
 
-- **Bronze** menyimpan state mentah Indonesia dari polling stream dan menjadi arsip utama.
-- **Speed/live path** mengirim state melalui Redpanda untuk memperbarui pesawat aktif.
-- **Batch path** membaca ulang Bronze secara terjadwal, menyusun pasangan state, dan menghitung skor anomali.
-- **Serving** menyajikan ringkasan live dan hasil batch berdampingan melalui `/api/v1/ml/overview`.
-- **Stream** memakai `event_id` hash, pemisahan `event_time`/`ingest_time`, deduplikasi
-  SQLite, toleransi keterlambatan 300 detik, dan Dead Letter Queue (DLQ).
-- Polling stream disetel setiap 30 detik; interval aktual bergantung respons dan batas API.
-- Batch ML berjalan setiap `FDP_BATCH_INTERVAL_SEC` (default 86.400 detik) dan membaca Bronze, bukan mengambil ulang posisi dari OpenSky.
+- **Stream:** producer mengambil state OpenSky tiap 30 detik (interval permintaan, bukan jaminan waktu respons), menambahkan metadata event, lalu menyimpan raw ke Bronze sebelum publish ke Redpanda.
+- **Speed/live path:** consumer memvalidasi, menduplikasi berdasarkan event ID, menangani keterlambatan dan DLQ, lalu menyediakan keadaan pesawat terbaru.
+- **Batch path:** scheduler membaca ulang `data/bronze/flight_events_raw.jsonl`, membentuk transisi posisi berurutan per pesawat, dan menulis laporan ke `data/gold/opensky_anomaly_report.json`.
+- **Serving:** `/api/v1/ml/overview` menyatukan ringkasan batch dan jumlah pesawat live; dashboard menampilkan hasilnya.
+- **Cakupan wilayah:** posisi difilter memakai batas/geofence Indonesia. Data di luar cakupan tidak menjadi data analitik use case ini.
 
-## Sumber data
+## Data dan model
 
-| Sumber | Jalur | Isi |
-|---|---|---|
-| OpenSky `/states/all` | Stream → Bronze | State posisi/kecepatan pesawat yang berada di geofence Indonesia |
-| Bronze `flight_events_raw.jsonl` | Batch ML | Transisi posisi berturutan untuk fitur dan deteksi anomali |
-| OpenSky `/flights/arrival` dan `/departure` | Batch harian | Ringkasan penerbangan dari bandara utama Indonesia |
-| OurAirports | Referensi | Katalog bandara global; bukan sumber histori penerbangan |
+Sumber utama adalah OpenSky `/states/all`. Snapshot posisi per jam dan riwayat arrival/departure merupakan arsip OpenSky tambahan, bukan sumber training batch anomali. Batch anomali menggunakan arsip stream Bronze, bukan meminta ulang histori dari API.
 
-## Prototipe ML Indonesia
+`src/ml/detect_anomalies.py` membentuk fitur perubahan kecepatan, ketinggian, dan arah lalu memasang Isolation Forest tanpa label. Ia menandai transisi yang jarang untuk ditinjau. Ini **prototipe**: belum ada label insiden untuk mengukur precision/recall, dan skrip saat ini belum membuat split train/test serta perbandingan eksperimen sesuai seluruh kriteria F-11. Karena itu F-11 belum dapat dinyatakan terpenuhi penuh untuk model anomali ini.
 
-Batch menggunakan Isolation Forest tanpa label untuk menandai transisi state yang
-jarang berdasarkan perubahan kecepatan, ketinggian, dan arah. Hasil disimpan di
-`data/gold/opensky_anomaly_report.json` dan ditampilkan di tab **Model** bersama
-jumlah pesawat live. Skor adalah kandidat untuk ditinjau, bukan bukti kondisi bahaya.
-Ini belum model delay; OpenSky tidak menyediakan label jadwal/aktual delay.
+Kode/artefak lama untuk BTS dan prediksi delay masih dapat ditemukan di repo (misalnya skrip di `src/batch/` dan `src/ml/train.py`). Itu bukan jalur aktif yang dijelaskan atau digunakan oleh dashboard deteksi anomali Indonesia. Endpoint/artefak legacy tersebut perlu diperlakukan terpisah sampai dihapus atau dipensiunkan secara eksplisit.
+
 ## Endpoint utama
 
 | Method | Endpoint | Fungsi |
 |---|---|---|
-| GET | `/api/v1/health` | Status API dan model |
+| GET | `/api/v1/health` | Status API |
 | GET | `/api/v1/flights/active` | Pesawat yang sedang dilacak |
-| GET | `/api/v1/ml/overview` | Ringkasan live + hasil batch Indonesia |
-| GET | `/api/v1/ml/anomalies` | Hasil batch deteksi anomali terbaru |
-| GET | `/api/v1/flights/date-range` | Data historis berdasarkan rentang tanggal |
+| GET | `/api/v1/ml/overview` | Ringkasan live dan batch Indonesia |
+| GET | `/api/v1/ml/anomalies` | Kandidat anomali batch terbaru |
+| GET | `/api/v1/flights/date-range` | Data menurut rentang tanggal |
 | GET | `/api/v1/airports/{code}` | Metadata bandara |
 
-Query SQL siap pakai ada di `config/serving_queries.sql`.
+Daftar query analitik ada di `config/serving_queries.sql`; seluruh route API didefinisikan di `src/serving/api.py`.
 
-## Struktur repository
+## Peta requirement TBP
 
-```text
-.
-├── compose.yaml / docker-compose.yml
-├── Dockerfile
-├── config/                  # inisialisasi DB, aturan kualitas, query serving
-├── data/
-│   ├── bronze/              # data mentah + metadata asal
-│   ├── silver/              # data bersih
-│   ├── gold/                # mart analitik + feature store
-│   ├── lineage/             # lineage per run
-│   └── reference/           # cache master bandara
-├── docs/                    # dokumentasi, ADR, runbook
-├── evidence/                # bukti kualitas, metrik, eksperimen ML
-├── monitoring/              # Prometheus, Grafana, Alertmanager
-├── scripts/                 # backup, restore, profiling, demo
-├── src/
-│   ├── batch/               # batch terjadwal dari Bronze Indonesia
-│   ├── streaming/           # producer/consumer OpenSky
-│   ├── serving/             # FastAPI
-│   ├── ml/                  # deteksi anomali lintasan + model lama
-│   └── common/              # config, storage, quality, lineage, metrics
-├── tests/                   # unit + integration test
-└── web-dashboard/           # React + Vite + Tailwind + Leaflet
-```
+Peta ini menghubungkan isi requirement PDF dengan implementasi yang ditemukan di repo. Status **parsial** berarti masih ada kriteria PDF yang belum dibuktikan oleh kode/bukti saat ini; daftar ini bukan klaim bahwa semua requirement sudah lulus.
 
-## Pemetaan Functional Requirement (F-01 – F-20)
-
-| ID | Ringkasan | Bukti utama |
-|---|---|---|
-| F-01 | Deployment dan isolasi layanan | `docker-compose.yml`, `Dockerfile`, `config/init_db.sql` |
-| F-02 | Batch dan penjadwalan Indonesia | `src/batch/scheduler.py`, `src/ml/detect_anomalies.py` |
-| F-03 | Batch view dari arsip Bronze | `src/ml/detect_anomalies.py`, `src/common/storage.py` |
-| F-04 | Stream processing | `src/streaming/stream_producer.py`, `data/bronze/flight_events_raw.jsonl` |
-| F-05 | Event-time, lateness, deduplikasi | `src/streaming/stream_consumer.py`, `data/state/dedup.sqlite3` |
-| F-06 | Medallion Bronze/Silver/Gold | `data/bronze`, `data/silver`, `data/gold` |
-| F-07 | Parquet dan tabel ACID | `src/common/storage.py`, `config/init_db.sql` |
-| F-08 | Quality gate dan DLQ | `config/quality_rules.json`, `src/common/quality.py`, `evidence/quality/` |
-| F-09 | Metadata, owner, lineage | `data/lineage/`, `src/common/lineage.py` |
-| F-10 | Query SQL dan endpoint | `config/serving_queries.sql`, `src/serving/api.py` |
-| F-11 | Batch ML stream Indonesia | `src/ml/detect_anomalies.py`, `data/gold/opensky_anomaly_report.json` |
-| F-12 | Serving live + batch | `GET /api/v1/ml/overview`, `web-dashboard/src/App.jsx` |
-| F-13 | Dashboard React, peta live, insight, rekonsiliasi | `web-dashboard/src/App.jsx`, `evidence/reconciliation.json` |
-| F-14 | Metrics dan structured log | `src/common/metrics.py`, `logging_utils.py`, `logs/` |
-| F-15 | 3 alert firing dan resolved | `monitoring/prometheus/alert_rules.yml`, `scripts/test_alerts.py` |
-| F-16 | RBAC, secret, audit | `.env.example`, `docs/SECURITY.md`, `logs/audit.jsonl` |
-| F-17 | Backup dan restore | `scripts/backup.py`, `scripts/restore.py`, `docs/RUNBOOK.md` |
-| F-18 | Pengujian dan reproducibility | `tests/`, `pytest.ini`, `evidence/test_output.txt` |
-| F-19 | Profiling dan trade-off | `scripts/profile_pipeline.py`, `docs/PROFILING.md` |
-| F-20 | Demo dan laporan | `docs/DEMO_SCRIPT.md`, `docs/EVIDENCE_INDEX.md` |
+| ID | Requirement PDF | Implementasi/bukti di repo | Status kode saat ini |
+|---|---|---|---|
+| F-01 | Deployment dan isolasi service | `docker-compose.yml`, `Dockerfile`, `config/init_db.sql` | Ada konfigurasi; uji jalankan ulang lokal dicatat terpisah. |
+| F-02 | Batch dan penjadwalan | `src/batch/scheduler.py`, `src/ml/detect_anomalies.py`, `evidence/metrics/scheduler_*.jsonl` | Batch Bronze terjadwal dan mode manual tersedia; bukti idempotensi batch ini perlu dipastikan. |
+| F-03 | Transformasi incremental, retry, backfill | `src/batch/transform.py`, `src/common/storage.py`, `docs/RUNBOOK.md` | Parsial: retry/backfill tersedia, tetapi opsi `--policy` belum mengubah perilaku penulisan. |
+| F-04 | Stream processing dan replay | `src/streaming/stream_producer.py`, `src/streaming/stream_consumer.py`, Redpanda | Implementasi producer/consumer dan replay tersedia. |
+| F-05 | Event-time, lateness, deduplikasi, DLQ | `src/streaming/stream_consumer.py`, `data/state/`, `evidence/replay_*` | Implementasi dan bukti replay tersedia. |
+| F-06 | Bronze/Silver/Gold | `data/bronze/`, `data/silver/`, `data/gold/`, `src/common/storage.py` | Layer dan dataset tersedia; sebagian dataset yang ada merupakan artefak legacy di luar cakupan aktif. |
+| F-07 | Parquet dan tabel ACID/setara | `src/common/storage.py`, `config/init_db.sql`, `docs/adr/ADR-002.md` | Parquet berversi dan PostgreSQL tersedia; demonstrasi update/schema evolution perlu dirujuk dalam bukti. |
+| F-08 | Quality gate dan karantina | `src/common/quality.py`, `config/quality_rules.json`, `evidence/quality/` | Validasi, DLQ, dan status degraded tersedia. |
+| F-09 | Metadata, owner, lineage | `src/common/lineage.py`, `data/lineage/` | Parsial: perlu satu run yang menunjukkan lineage lengkap dan cocok Bronze → Silver → Gold untuk alur aktif. |
+| F-10 | Query SQL dan API serving | `config/serving_queries.sql`, `src/serving/api.py` | 10 query dan route read-only tersedia; kontrak request/response dan kasus input invalid perlu dibuktikan melalui API docs/test. |
+| F-11 | Dataset ML, eksperimen, versioning | `src/ml/detect_anomalies.py`, `data/gold/opensky_anomaly_report.json` | Belum penuh: model anomali aktif belum punya split train/test, metrik evaluasi, dua eksperimen pembanding pada test set sama, serta model/dataset versioning seperti yang diminta. |
+| F-12 | Integrasi inference dan keterkaitan prediksi | `src/batch/scheduler.py`, `src/serving/api.py` | Parsial untuk anomali: laporan batch tersedia, tetapi kandidat belum menyimpan seluruh metadata input/model/version/error yang diminta. Endpoint prediksi delay adalah legacy, bukan use case aktif. |
+| F-13 | Dashboard untuk keputusan | `web-dashboard/src/App.jsx`, `/api/v1/ml/overview` | Dashboard membaca serving live dan batch; bukti KPI, filter, freshness dan rekonsiliasi sesuai dua rentang perlu dipastikan pada demo. |
+| F-14 | Metrics dan structured logs | `src/common/metrics.py`, `src/common/logging_utils.py`, `monitoring/` | Metrik pipeline/log tersedia; metrik CPU/memori/disk host bergantung konfigurasi opsional dan belum termasuk default. |
+| F-15 | Tiga alert end-to-end | `monitoring/prometheus/alert_rules.yml`, `scripts/test_alerts.py`, `evidence/alerts/` | Bukti trigger dan resolved untuk tiga alert tersedia. |
+| F-16 | Keamanan dan audit | `.env.example`, `docs/SECURITY.md`, `src/serving/api.py`, `logs/audit.jsonl` | Parsial: audit/RBAC ada, tetapi kredensial role database lokal tertulis statis di `config/init_db.sql` dan harus dipindah ke konfigurasi secret. |
+| F-17 | Backup dan restore | `scripts/backup.py`, `scripts/restore.py`, `evidence/restore_full_run.json` | Skrip serta bukti restore tersedia. |
+| F-18 | Test dan reproducibility | `tests/`, `pytest.ini`, `evidence/test_output.txt` | Bukti tersimpan: 27 test lulus, coverage 55% (hasil bertanggal di file evidence). |
+| F-19 | Profiling dan trade-off | `scripts/profile_pipeline.py`, `docs/PROFILING.md`, `evidence/profiling/` | Hasil profiling tersedia; freshness stream pada bukti menggunakan snapshot statis, bukan producer live. |
+| F-20 | Demo dan laporan | `docs/DEMO_SCRIPT.md`, `docs/EVIDENCE_INDEX.md` | Skrip demo dan indeks bukti ada; laporan/presentasi masih disusun. |
 
 ## Batasan
 
-- Deteksi anomali bersifat prototipe dan belum dievaluasi dengan label insiden.
-- Belum ada join data cuaca.
-- Data OpenSky bergantung pada ketersediaan API publik dan rate limit.
-## Dokumentasi lanjutan
+- Deteksi anomali tidak memakai label resmi dan bukan penentu bahaya.
+- Sumber OpenSky publik dapat mengalami keterlambatan, pembatasan akses, atau gangguan.
+- Klaim cakupan data aktif adalah wilayah Indonesia; komponen BTS/delay lama yang masih ada di repo tidak termasuk use case ini.
+
+## Dokumentasi
 
 - Indeks bukti: `docs/EVIDENCE_INDEX.md`
-- Keputusan arsitektur: `docs/adr/ADR-001.md` – `ADR-005.md`
-- Skrip demo: `docs/DEMO_SCRIPT.md`
-- Runbook operasi: `docs/RUNBOOK.md`
+- Demo: `docs/DEMO_SCRIPT.md`
+- Runbook: `docs/RUNBOOK.md`
 - Keamanan: `docs/SECURITY.md`
-
-
-
+- ADR: `docs/adr/ADR-001.md` sampai `ADR-005.md`

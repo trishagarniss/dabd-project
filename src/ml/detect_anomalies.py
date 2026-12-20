@@ -22,7 +22,19 @@ SOURCE = BRONZE_DIR / "flight_events_raw.jsonl"
 REPORT = GOLD_DIR / "opensky_anomaly_report.json"
 FEATURES = ["derived_speed_kmh", "reported_speed_kmh", "speed_gap_kmh",
             "altitude_rate_mps", "reported_vertical_rate_mps", "turn_rate_deg_s"]
+FEATURE_LABELS = {
+    "derived_speed_kmh": "Kecepatan dari perpindahan posisi (km/jam)",
+    "reported_speed_kmh": "Kecepatan OpenSky (km/jam)",
+    "speed_gap_kmh": "Selisih dua kecepatan (km/jam)",
+    "altitude_rate_mps": "Perubahan ketinggian dari posisi (m/s)",
+    "reported_vertical_rate_mps": "Laju vertikal OpenSky (m/s)",
+    "turn_rate_deg_s": "Perubahan arah per detik (°/s)",
+}
 MAX_TRANSITIONS = 100_000
+MIN_TRANSITIONS = 100
+N_ESTIMATORS = 100
+CONTAMINATION = 0.01
+RANDOM_STATE = 42
 
 
 def _number(value: Any) -> float | None:
@@ -106,23 +118,37 @@ def analyze(source: Path = SOURCE, report: Path = REPORT, max_transitions: int =
                     transitions.append(row)
             previous[icao24] = event
 
-    if len(transitions) < 100:
+    if len(transitions) < MIN_TRANSITIONS:
         result = {"status": "INSUFFICIENT_DATA", "scope": "Indonesia", "scanned_states": scanned,
                   "transition_count": len(transitions), "anomaly_count": 0, "anomalies": [],
-                  "message": "Diperlukan sedikitnya 100 transisi posisi yang valid untuk prototipe.",
+                  "message": f"Diperlukan sedikitnya {MIN_TRANSITIONS} transisi posisi yang valid untuk prototipe.",
                   "analyzed_at": utcnow_iso()}
     else:
         matrix = np.asarray([item["features"] for item in transitions], dtype=np.float32)
-        model = IsolationForest(n_estimators=100, contamination=0.01, random_state=42,
+        model = IsolationForest(n_estimators=N_ESTIMATORS, contamination=CONTAMINATION, random_state=RANDOM_STATE,
                                 n_jobs=-1, max_samples=min(256, len(matrix)))
         model.fit(matrix)
         scores = model.decision_function(matrix)
         labels = model.predict(matrix)
+        medians = np.median(matrix, axis=0)
+        q25, q75 = np.percentile(matrix, [25, 75], axis=0)
+        spreads = q75 - q25
+        fallback_spreads = np.std(matrix, axis=0)
+        scales = np.where(spreads > 1e-9, spreads, np.where(fallback_spreads > 1e-9, fallback_spreads, 1.0))
         candidates = [idx for idx, label in enumerate(labels) if label == -1]
         candidates.sort(key=lambda idx: scores[idx])
         anomaly_rows = []
         for idx in candidates[:200]:
             item = transitions[idx]
+            deviations = np.abs((matrix[idx] - medians) / scales)
+            unusual_features = np.argsort(deviations)[::-1][:3]
+            reasons = [{
+                "feature": FEATURES[feature_idx],
+                "label": FEATURE_LABELS[FEATURES[feature_idx]],
+                "value": round(float(matrix[idx, feature_idx]), 4),
+                "batch_median": round(float(medians[feature_idx]), 4),
+                "distance_from_typical_band": round(float(deviations[feature_idx]), 2),
+            } for feature_idx in unusual_features]
             anomaly_rows.append({
                 "icao24": item["icao24"], "callsign": item["callsign"],
                 "event_time": item["event_time"], "latitude": item["latitude"],
@@ -134,13 +160,24 @@ def analyze(source: Path = SOURCE, report: Path = REPORT, max_transitions: int =
                 "altitude_rate_mps": round(item["features"][3], 2),
                 "reported_vertical_rate_mps": round(item["features"][4], 2),
                 "turn_rate_deg_s": round(item["features"][5], 4),
+                "reasons": reasons,
             })
         result = {"status": "PROTOTYPE_READY", "scope": "Indonesia",
-                  "method": "Isolation Forest tanpa label; 1% kontaminasi konfigurasi",
+                  "method": "Isolation Forest tanpa label",
+                  "parameters": {
+                      "n_estimators": N_ESTIMATORS,
+                      "contamination": CONTAMINATION,
+                      "random_state": RANDOM_STATE,
+                      "max_samples": min(256, len(matrix)),
+                      "minimum_transitions": MIN_TRANSITIONS,
+                      "maximum_transitions": max_transitions,
+                      "features": FEATURES,
+                      "transition_gap_seconds": {"minimum": 5, "maximum": 600},
+                  },
                   "scanned_states": scanned, "transition_count": len(transitions),
                   "anomaly_count": len(candidates), "reported_count": len(anomaly_rows),
                   "analyzed_at": utcnow_iso(), "anomalies": anomaly_rows,
-                  "notice": "Skor tinggi menandai pola jarang, bukan bukti kejadian berbahaya."}
+                  "notice": "Skor tinggi menandai pola jarang, bukan bukti kejadian berbahaya. Alasan menunjukkan fitur yang paling jauh dari median batch; ini penjelasan statistik, bukan kontribusi resmi model."}
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return result

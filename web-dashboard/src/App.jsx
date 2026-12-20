@@ -130,12 +130,23 @@ const FleetLayer = L.Layer.extend({
     L.DomEvent.on(map.getContainer(), 'mousemove', this._onMove)
     L.DomEvent.on(map.getContainer(), 'click', this._onClick)
 
-    map.on('move resize zoom viewreset', this.redraw, this)
-    this.redraw()
+    this._onMoveReset = () => {
+      if (this._tooltip) this._tooltip.style.display = 'none'
+      this.redraw()
+    }
+    map.on('move resize zoom viewreset', this._onMoveReset, this)
+    this._lastPositions = new Map()
+    this._flightsUpdatedAt = performance.now()
+    const tick = () => {
+      this.redraw()
+      this._rafId = requestAnimationFrame(tick)
+    }
+    this._rafId = requestAnimationFrame(tick)
   },
 
   onRemove(map) {
-    map.off('move resize zoom viewreset', this.redraw, this)
+    if (this._rafId) cancelAnimationFrame(this._rafId)
+    map.off('move resize zoom viewreset', this._onMoveReset, this)
     L.DomEvent.off(map.getContainer(), 'mousemove', this._onMove)
     L.DomEvent.off(map.getContainer(), 'click', this._onClick)
     this._tooltip?.remove()
@@ -146,6 +157,7 @@ const FleetLayer = L.Layer.extend({
     this._flights = flights
     this._selected = selected
     this._onSelect = onSelect
+    this._flightsUpdatedAt = performance.now()
     this.redraw()
   },
 
@@ -165,15 +177,33 @@ const FleetLayer = L.Layer.extend({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, size.x, size.y)
     this._points = []
+    const now = performance.now()
+    const dt = Math.min(Math.max((now - (this._flightsUpdatedAt || now)) / 1000, 0), 45)
+    const blend = Math.min(dt / 1.2, 1)
+    const nextPositions = new Map()
     for (const f of this._flights || []) {
-      const lat = Number(f.latitude)
-      const lng = Number(f.longitude)
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue
+      const baseLat = Number(f.latitude)
+      const baseLng = Number(f.longitude)
+      if (!Number.isFinite(baseLat) || !Number.isFinite(baseLng)) continue
+      const speedMs = (Number(f.velocity_kmh) || 0) / 3.6
+      const heading = Number(f.true_track_deg)
+      let targetLat = baseLat
+      let targetLng = baseLng
+      if (speedMs > 5 && Number.isFinite(heading)) {
+        const rad = (heading * Math.PI) / 180
+        const dist = speedMs * dt
+        targetLat = baseLat + (dist * Math.cos(rad)) / 111320
+        const cosLat = Math.max(Math.cos((baseLat * Math.PI) / 180), 0.1)
+        targetLng = baseLng + (dist * Math.sin(rad)) / (111320 * cosLat)
+      }
+      const prev = this._lastPositions?.get(f.icao24)
+      const lat = prev && blend < 1 ? prev.lat + (targetLat - prev.lat) * blend : targetLat
+      const lng = prev && blend < 1 ? prev.lng + (targetLng - prev.lng) * blend : targetLng
+      nextPositions.set(f.icao24, { lat, lng })
       const point = map.latLngToContainerPoint([lat, lng])
       if (point.x < -16 || point.y < -16 || point.x > size.x + 16 || point.y > size.y + 16) continue
       this._points.push({ x: point.x, y: point.y, flight: f })
 
-      const heading = Number(f.true_track_deg)
       const chosen = f.icao24 === this._selected
       ctx.save()
       ctx.translate(point.x, point.y)
@@ -199,7 +229,7 @@ const FleetLayer = L.Layer.extend({
       ctx.stroke(planeIconPath)
       ctx.restore()
     }
-    this._tooltip.style.display = 'none'
+    this._lastPositions = nextPositions
   },
 })
 
@@ -1298,10 +1328,19 @@ export default function App() {
                 { key: 'turn_rate_deg_s', label: 'Laju belok derajat/s' },
               ], 'opensky-indonesia-anomali.csv')}><Download size={13} /> Ekspor CSV</button> : null}>
               <div className="recon-row"><Info size={13} /><span>{anomalyReport.notice || anomalyReport.message || 'Isolation Forest tanpa label membandingkan perubahan posisi, kecepatan, ketinggian, dan arah.'} {anomalyReport.reported_count < anomalyReport.anomaly_count ? `Ditampilkan ${num(anomalyReport.reported_count)} skor tertinggi dari ${num(anomalyReport.anomaly_count)} kandidat.` : ''}</span></div>
+              {anomalyReport.parameters && <div className="anomaly-method" aria-label="Parameter deteksi anomali">
+                <b>Parameter model</b>
+                <span>{anomalyReport.parameters.n_estimators} pohon</span>
+                <span>kontaminasi {num(anomalyReport.parameters.contamination * 100, 0)}%</span>
+                <span>{num(anomalyReport.parameters.max_samples)} sampel per pohon</span>
+                <span>minimal {num(anomalyReport.parameters.minimum_transitions)} transisi</span>
+                <span>jarak state 5–600 detik</span>
+                <details><summary>Fitur yang dianalisis</summary><p>Kecepatan hasil posisi, kecepatan yang dilaporkan, selisih keduanya, laju perubahan ketinggian, laju vertikal, dan laju perubahan arah.</p></details>
+              </div>}
               {anomalyReport.anomalies?.length ? (
                 <div className="table-wrap"><table className="data-table"><thead><tr>
                   <th>Waktu UTC</th><th>ICAO24</th><th>Callsign</th><th>Skor</th>
-                  <th>Selisih kecepatan</th><th>Laju ketinggian</th><th>Laju belok</th>
+                  <th>Selisih kecepatan</th><th>Laju ketinggian</th><th>Laju belok</th><th>Kenapa ditandai</th>
                 </tr></thead><tbody>{anomalyReport.anomalies.map((row, index) => <tr key={`${row.icao24}-${row.event_time}-${index}`}>
                   <td>{row.event_time ? new Date(row.event_time).toLocaleString('id-ID') : '—'}</td>
                   <td className="mono">{row.icao24}</td><td>{row.callsign || '—'}</td>
@@ -1309,6 +1348,9 @@ export default function App() {
                   <td className="mono">{num(row.speed_gap_kmh, 1)} km/jam</td>
                   <td className="mono">{num(row.altitude_rate_mps, 1)} m/s</td>
                   <td className="mono">{num(row.turn_rate_deg_s, 3)}°/s</td>
+                  <td className="anomaly-reasons">{row.reasons?.length ? row.reasons.slice(0, 2).map((reason) => <span key={reason.feature} title={`Median batch: ${num(reason.batch_median, 2)}; jarak dari median: ${num(reason.distance_from_typical_band, 1)} unit IQR`}>
+                    {reason.label}: <b>{num(reason.value, 2)}</b>
+                  </span>) : 'Alasan belum tersedia pada laporan lama'}</td>
                 </tr>)}</tbody></table></div>
               ) : <p className="empty-note">{anomalyReport.status === 'NOT_RUN'
                 ? 'Batch menunggu dijalankan oleh service scheduler dari arsip Bronze.'
