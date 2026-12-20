@@ -1,7 +1,7 @@
 """Create a checksummed local backup of all state required by F-17.
 
 State: object data (Bronze/Silver/Gold/Reference), catalog + lineage, broker offsets,
-model registry/artifacts, configuration and evidence. No cloud storage is used.
+model artifacts stored in Gold, configuration and evidence. No cloud storage is used.
 """
 from __future__ import annotations
 
@@ -15,8 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = [
     "data/bronze", "data/silver", "data/gold", "data/reference", "data/lineage",
-    "data/state", "config", "src/ml/models", "src/ml/experiments",
-    "src/ml/tracking_store", "evidence", ".env.example", "docker-compose.yml",
+    "data/state", "config", "evidence", ".env.example", "docker-compose.yml",
     "requirements.txt", "pytest.ini",
 ]
 EXCLUDE_PARTS = {"coverage_html", "__pycache__", ".pytest_cache", "throughput_run", "warmup"}

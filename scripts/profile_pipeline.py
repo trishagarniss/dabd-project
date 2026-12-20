@@ -32,14 +32,14 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     started = datetime.now(timezone.utc).isoformat()
 
-    # 1) Batch write throughput: identical input (Gold feature mart), warm-up then measure.
-    frame = read_latest(GOLD_DIR / "flight_delay_features")
+    # 1) Batch write throughput: identical input (Gold airport dimension), warm-up then measure.
+    frame = read_latest(GOLD_DIR / "airport_dimension")
     for attempt in range(WARMUP):
-        write_snapshot(frame.head(100), OUT / "warmup", keys=["flight_record_id"])
+        write_snapshot(frame.head(100), OUT / "warmup", keys=["icao_code"])
     durations = []
     for _ in range(SAMPLES):
         begin = time.perf_counter()
-        write_snapshot(frame, OUT / "throughput_run", keys=["flight_record_id"])
+        write_snapshot(frame, OUT / "throughput_run", keys=["icao_code"])
         durations.append(time.perf_counter() - begin)
     write_throughput = len(frame) / statistics.median(durations)
 
@@ -97,7 +97,7 @@ def main() -> None:
         },
         "method": {
             "warmup_runs": WARMUP, "samples": SAMPLES,
-            "identical_input": "data/gold/flight_delay_features.parquet and Bronze JSONL",
+            "identical_input": "data/gold/airport_dimension.parquet and Bronze JSONL",
             "serving_request": SEED_INPUT, "seed": 42,
         },
         "dataset": {"gold_rows": len(frame), "bronze_events": len(events)},

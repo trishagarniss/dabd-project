@@ -96,7 +96,7 @@ Peta ini menghubungkan isi requirement PDF dengan implementasi yang ditemukan di
 | F-15 | Tiga alert end-to-end | `monitoring/prometheus/alert_rules.yml`, `scripts/test_alerts.py`, `evidence/alerts/` | Bukti trigger dan resolved untuk tiga alert tersedia. |
 | F-16 | Keamanan dan audit | `.env.example`, `docs/SECURITY.md`, `src/serving/api.py`, `logs/audit.jsonl` | Parsial: audit/RBAC ada, tetapi kredensial role database lokal tertulis statis di `config/init_db.sql` dan harus dipindah ke konfigurasi secret. |
 | F-17 | Backup dan restore | `scripts/backup.py`, `scripts/restore.py`, `evidence/restore_full_run.json` | Skrip serta bukti restore tersedia. |
-| F-18 | Test dan reproducibility | `tests/`, `pytest.ini`, `evidence/test_output.txt` | Bukti tersimpan: 27 test lulus, coverage 55% (hasil bertanggal di file evidence). |
+| F-18 | Test dan reproducibility | `tests/`, `pytest.ini`, `evidence/test_output.txt` | Bukti tersimpan: 26 test lulus, coverage 52% (hasil bertanggal di file evidence). |
 | F-19 | Profiling dan trade-off | `scripts/profile_pipeline.py`, `docs/PROFILING.md`, `evidence/profiling/` | Hasil profiling tersedia; freshness stream pada bukti menggunakan snapshot statis, bukan producer live. |
 | F-20 | Demo dan laporan | `docs/DEMO_SCRIPT.md`, `docs/EVIDENCE_INDEX.md` | Skrip demo dan indeks bukti ada; laporan/presentasi masih disusun. |
 

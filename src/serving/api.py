@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from src.common.config import (
     API_KEYS_FILE, AUDIT_LOG, BRONZE_DIR, EVIDENCE_DIR, GOLD_DIR, REFERENCE_DIR, RUN_ID,
-    in_indonesia, utcnow_iso,
+    in_coverage_bbox, in_indonesia, utcnow_iso,
 )
 from src.common.lineage import get_run
 from src.common.logging_utils import get_logger
@@ -23,8 +23,6 @@ from src.common.metrics import api_error, inference, prometheus_text, write_snap
 from src.common.quality import validate_dataframe
 from src.common.storage import append_jsonl, read_jsonl, read_latest, write_snapshot as persist_snapshot
 from src.ingestion.opensky_collector import fetch_opensky_track
-from src.ml.prepare_features import FEATURES, dataset_version
-from src.ml.tracking import get_runs
 
 log = get_logger("serving.api")
 app = FastAPI(title="SkyPulse Flight Data Platform API", version="2.0.0",
@@ -36,37 +34,7 @@ app.add_middleware(
     allow_headers=["x-api-key", "Content-Type"],
 )
 
-MODEL_PATH = Path(__file__).resolve().parents[1] / "ml" / "models" / "flight_delay_model_v2.pkl"
-MODEL: Any = None
-MODEL_FEATURES: list[str] = FEATURES
-MODEL_VERSION = "v2_random_forest"
-REGISTRY = GOLD_DIR / "model_registry.json"
-PREDICTIONS = GOLD_DIR / "predictions.jsonl"
 ANOMALY_REPORT = GOLD_DIR / "opensky_anomaly_report.json"
-
-
-def _load_model() -> None:
-    global MODEL, MODEL_FEATURES, MODEL_VERSION
-    if REGISTRY.exists():
-        registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
-        MODEL_VERSION = str(registry.get("champion", MODEL_VERSION))
-        path = MODEL_PATH.parent / f"flight_delay_model_{MODEL_VERSION}.pkl"
-    else:
-        path = MODEL_PATH
-    if not path.exists():
-        return
-    with path.open("rb") as fh:
-        payload = pickle.load(fh)
-    if isinstance(payload, dict) and "model" in payload:
-        MODEL = payload["model"]
-        MODEL_FEATURES = payload.get("features", FEATURES)
-        MODEL_VERSION = payload.get("model_version", MODEL_VERSION)
-    else:
-        MODEL = payload
-        MODEL_FEATURES = FEATURES
-
-
-_load_model()
 
 
 def _credentials() -> dict[str, str]:
@@ -111,26 +79,6 @@ def require_role(needed: str = "viewer"):
         _audit(request.url.path, role, 200, request)
         return role
     return dependency
-
-
-class DelayPredictionRequest(BaseModel):
-    input_record_id: str = Field(..., min_length=1, example="FL_2024_001")
-    distance_km: float = Field(..., ge=0, example=820.5)
-    hour_of_day: int = Field(..., ge=0, le=23, example=14)
-    day_of_week: int = Field(..., ge=0, le=6, example=2)
-    month: int = Field(..., ge=1, le=12, example=1)
-    dep_delay_min: float = Field(..., example=5.0)
-    taxi_out_min: float = Field(..., ge=0, example=18.0)
-    crs_elapsed_min: float = Field(..., ge=1, example=140.0)
-
-
-class DelayPredictionResponse(BaseModel):
-    input_record_id: str
-    model_version: str
-    predicted_at: str
-    predicted_delay_min: float
-    score: float
-    status: str
 
 
 class AnomalyInferenceRequest(BaseModel):
@@ -245,7 +193,7 @@ def get_flight_track(icao24: str, time: int = Query(0, ge=0),
         if not isinstance(point, (list, tuple)) or len(point) < 3:
             continue
         lat, lon = point[1], point[2]
-        if lat is None or lon is None or not in_indonesia(lat, lon):
+        if lat is None or lon is None or not in_coverage_bbox(lat, lon):
             continue
         path.append({
             "time": point[0] if len(point) > 0 else None,
@@ -295,6 +243,10 @@ def get_airport_dimension(limit: int = Query(20, ge=1, le=500),
             "data": frame.head(limit).to_dict("records")}
 
 
+def _opensky_history() -> list[dict[str, Any]]:
+    return read_jsonl(BRONZE_DIR / "opensky_flights_indonesia.jsonl")
+
+
 @app.get("/api/v1/flights/by-date", tags=["Serving Marts"])
 def get_flights_by_date(date: str = Query(..., description="YYYY-MM-DD"),
                         limit: int = Query(50, ge=1, le=500),
@@ -304,10 +256,10 @@ def get_flights_by_date(date: str = Query(..., description="YYYY-MM-DD"),
     except ValueError:
         api_error("/api/v1/flights/by-date", 400)
         raise HTTPException(status_code=400, detail="Invalid date format; expected YYYY-MM-DD")
-    frame = read_latest(GOLD_DIR / "flight_delay_features")
-    if not frame.empty and "flight_date" in frame:
-        frame = frame[frame["flight_date"].astype(str).str.startswith(str(parsed))]
-    return {"date": str(parsed), "grain": "one row per flight_record_id",
+    frame = pd.DataFrame(_opensky_history())
+    if not frame.empty and "service_date_utc" in frame.columns:
+        frame = frame[frame["service_date_utc"].astype(str).str.startswith(str(parsed))]
+    return {"date": str(parsed), "grain": "one row per airport movement event",
             "count": len(frame), "returned": min(limit, len(frame)),
             "data": frame.head(limit).to_dict("records")}
 
@@ -319,7 +271,7 @@ def get_flights_by_date_range(
     limit: int = Query(100, ge=1, le=1000),
     role: str = Depends(require_role("viewer")),
 ) -> dict[str, Any]:
-    """Reconciliation endpoint: same grain as config/serving_queries.sql Q10."""
+    """Reconciliation endpoint: airport movement events within an inclusive date range."""
     try:
         start_date = datetime.strptime(start, "%Y-%m-%d").date()
         end_date = datetime.strptime(end, "%Y-%m-%d").date()
@@ -329,18 +281,19 @@ def get_flights_by_date_range(
     if start_date > end_date:
         api_error("/api/v1/flights/date-range", 400)
         raise HTTPException(status_code=400, detail="start must be <= end")
-    frame = read_latest(GOLD_DIR / "flight_delay_features")
-    if not frame.empty and "flight_date" in frame:
-        dates = pd.to_datetime(frame["flight_date"], errors="coerce").dt.date
+    frame = pd.DataFrame(_opensky_history())
+    if not frame.empty and "service_date_utc" in frame.columns:
+        dates = pd.to_datetime(frame["service_date_utc"], errors="coerce").dt.date
         frame = frame[(dates >= start_date) & (dates <= end_date)]
+    movements = (frame["movement"].value_counts().to_dict()
+                 if not frame.empty and "movement" in frame.columns else {})
     return {
-        "grain": "one row per flight_record_id",
+        "grain": "one row per airport movement event",
         "start": str(start_date),
         "end": str(end_date),
         "count": len(frame),
         "returned": min(limit, len(frame)),
-        "avg_arr_delay_min": round(float(pd.to_numeric(
-            frame["arr_delay_min"], errors="coerce").mean()), 2) if not frame.empty else None,
+        "movements": {str(k): int(v) for k, v in movements.items()},
         "data": frame.head(limit).to_dict("records"),
     }
 
@@ -425,57 +378,6 @@ def get_lineage(run_id: str, role: str = Depends(require_role("viewer"))) -> dic
     if record is None:
         raise HTTPException(status_code=404, detail=f"No lineage found for run_id '{run_id}'")
     return record
-
-
-@app.post("/api/v1/ml/predict-delay", response_model=DelayPredictionResponse, tags=["ML Inference"])
-def predict_flight_delay(payload: DelayPredictionRequest,
-                         role: str = Depends(require_role("operator"))) -> DelayPredictionResponse:
-    if MODEL is None:
-        inference("MODEL_UNAVAILABLE", MODEL_VERSION)
-        raise HTTPException(status_code=503, detail="Model artifact is not loaded")
-    row = pd.DataFrame(
-        [[float(getattr(payload, feature)) for feature in MODEL_FEATURES]],
-        columns=MODEL_FEATURES,
-    )
-    try:
-        prediction = float(MODEL.predict(row)[0])
-    except Exception as exc:
-        inference("ERROR", MODEL_VERSION)
-        write_snapshot("inference_error", {"error": str(exc), "run_id": RUN_ID, "input": payload.model_dump()})
-        raise HTTPException(status_code=422, detail=f"Inference rejected: {exc}")
-
-    result = DelayPredictionResponse(
-        input_record_id=payload.input_record_id,
-        model_version=MODEL_VERSION,
-        predicted_at=utcnow_iso(),
-        predicted_delay_min=round(max(0.0, prediction), 2),
-        score=round(prediction, 4),
-        status="SUCCESS",
-    )
-    record = result.model_dump()
-    record["role"] = role
-    append_jsonl(PREDICTIONS, record)
-    persist_snapshot(__import__("pandas").DataFrame([record]), GOLD_DIR / "predictions",
-                     keys=["input_record_id"], description="ML inference predictions")
-    inference("SUCCESS", MODEL_VERSION)
-    return result
-
-
-@app.get("/api/v1/ml/experiments", tags=["ML Governance"])
-def get_model_experiments(role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
-    runs = get_runs()
-    if not runs:
-        folder = Path(__file__).resolve().parents[1] / "ml" / "experiments"
-        runs = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("experiment_*.json")] if folder.exists() else []
-    return {"count": len(runs), "experiments": runs,
-            "champion": json.loads(REGISTRY.read_text()).get("champion") if REGISTRY.exists() else None}
-
-
-@app.get("/api/v1/ml/predictions", tags=["ML Governance"])
-def get_predictions(limit: int = Query(50, ge=1, le=500),
-                    role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
-    rows = read_jsonl(PREDICTIONS)
-    return {"count": len(rows), "returned": min(limit, len(rows)), "data": rows[-limit:]}
 
 
 @app.get("/api/v1/ml/anomalies", tags=["ML Governance"])

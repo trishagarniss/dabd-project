@@ -79,11 +79,6 @@ STRUCTURED_LOG = LOG_DIR / "structured.jsonl"
 DEDUP_DB = STATE_DIR / "dedup.sqlite3"
 
 OURAIRPORTS_URL = "https://davidmegginson.github.io/ourairports-data/airports.csv"
-BTS_URL = (
-    "https://transtats.bts.gov/PREZIP/"
-    "On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2024_1.zip"
-)
-BTS_EXPECTED_SHA256 = "fe089b45523f9d4ac0ccd0e176a543d274e914ee5ae5bd384dbaafc7dc06ebfd"
 
 # Jika bbox None (mode global), semua koordinat dianggap berada dalam cakupan.
 def in_coverage_bbox(latitude: object, longitude: object) -> bool:

@@ -77,9 +77,6 @@ def record_stream_quality(accepted: int, rejected: int,
 
 
 def _cross_dataset_check(df: pd.DataFrame, name: str, known_airports: set[str] | None) -> list[str]:
-    if name == "bts_ontime" and known_airports:
-        bad = df[~df["origin"].isin(known_airports) | ~df["dest"].isin(known_airports)]
-        return [f"cross_dataset_unknown_airport rows={len(bad)}"] if not bad.empty else []
     return []
 
 

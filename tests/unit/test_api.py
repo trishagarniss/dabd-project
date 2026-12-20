@@ -15,24 +15,26 @@ GET_ENDPOINTS = [
     "/api/v1/airports/{code}",
     "/api/v1/marts/airspace-density",
     "/api/v1/marts/airport-dimension?limit=2",
-    "/api/v1/flights/by-date?date=2024-01-01&limit=2",
-    "/api/v1/flights/date-range?start=2024-01-01&end=2024-01-07&limit=2",
+    "/api/v1/flights/by-date?date=2026-12-19&limit=2",
+    "/api/v1/flights/date-range?start=2026-12-19&end=2026-12-19&limit=2",
     "/api/v1/quality/report",
     "/api/v1/lineage/runs",
-    "/api/v1/ml/experiments",
-    "/api/v1/ml/predictions?limit=2",
+    "/api/v1/ml/anomalies",
+    "/api/v1/ml/overview",
     "/api/v1/metrics",
 ]
 
-PREDICTION = {
-    "input_record_id": "unit-api-001",
-    "distance_km": 820.5,
-    "hour_of_day": 14,
-    "day_of_week": 2,
-    "month": 1,
-    "dep_delay_min": 5.0,
-    "taxi_out_min": 18.0,
-    "crs_elapsed_min": 140.0,
+ANOMALY_INFERENCE = {
+    "icao24": "8a061d",
+    "callsign": "CTV780",
+    "latitude": -6.2,
+    "longitude": 106.8,
+    "derived_speed_kmh": 720.0,
+    "reported_speed_kmh": 700.0,
+    "speed_gap_kmh": 20.0,
+    "altitude_rate_mps": 2.5,
+    "reported_vertical_rate_mps": 3.0,
+    "turn_rate_deg_s": 1.2,
 }
 
 
@@ -52,11 +54,17 @@ def test_at_least_ten_queryable_endpoints(client):
 
 
 def test_date_range_reconciles_with_single_date(client):
-    single = client.get("/api/v1/flights/by-date?date=2024-01-01&limit=500", headers=VIEWER).json()
+    from src.common.config import BRONZE_DIR
+    from src.common.storage import read_jsonl
+
+    events = read_jsonl(BRONZE_DIR / "opensky_flights_indonesia.jsonl")
+    latest_date = max(str(e.get("service_date_utc")) for e in events if e.get("service_date_utc"))
+    single = client.get(f"/api/v1/flights/by-date?date={latest_date}&limit=500", headers=VIEWER).json()
     ranged = client.get(
-        "/api/v1/flights/date-range?start=2024-01-01&end=2024-01-01&limit=500",
+        f"/api/v1/flights/date-range?start={latest_date}&end={latest_date}&limit=500",
         headers=VIEWER,
     ).json()
+    assert single["count"] > 0
     assert ranged["count"] == single["count"]
 
 
@@ -69,23 +77,25 @@ def test_invalid_api_key_is_401(client):
     assert response.status_code == 401
 
 
-def test_viewer_cannot_invoke_ml_prediction(client):
-    response = client.post("/api/v1/ml/predict-delay", json=PREDICTION, headers=VIEWER)
+def test_viewer_cannot_invoke_anomaly_inference(client):
+    response = client.post("/api/v1/ml/anomaly-inference", json=ANOMALY_INFERENCE, headers=VIEWER)
     assert response.status_code == 403
 
 
-def test_operator_can_invoke_ml_prediction(client):
-    response = client.post("/api/v1/ml/predict-delay", json=PREDICTION, headers=OPERATOR)
+def test_operator_can_invoke_anomaly_inference(client):
+    response = client.post("/api/v1/ml/anomaly-inference", json=ANOMALY_INFERENCE, headers=OPERATOR)
     assert response.status_code == 200
     body = response.json()
-    assert body["status"] == "SUCCESS"
-    assert body["input_record_id"] == PREDICTION["input_record_id"]
+    assert body["status"] in {"ANOMALY_CANDIDATE", "WITHIN_TYPICAL_RANGE"}
+    assert body["icao24"] == ANOMALY_INFERENCE["icao24"]
     assert body["model_version"]
+    assert "decision_score" in body
 
 
-def test_prediction_input_validation(client):
-    bad = {**PREDICTION, "hour_of_day": 99}
-    assert client.post("/api/v1/ml/predict-delay", json=bad, headers=OPERATOR).status_code == 422
+def test_anomaly_inference_rejects_outside_geofence(client):
+    bad = {**ANOMALY_INFERENCE, "latitude": 45.0, "longitude": 10.0}
+    response = client.post("/api/v1/ml/anomaly-inference", json=bad, headers=OPERATOR)
+    assert response.status_code == 422
 
 
 def test_flight_track_endpoint_returns_path(client, monkeypatch):

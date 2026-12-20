@@ -77,32 +77,6 @@ CREATE TABLE IF NOT EXISTS gold.airspace_density_mart (
     last_aggregated_at TIMESTAMPTZ
 );
 
-CREATE TABLE IF NOT EXISTS gold.flight_delay_features (
-    flight_record_id VARCHAR(128) PRIMARY KEY,
-    flight_date DATE,
-    carrier VARCHAR(8),
-    origin VARCHAR(8),
-    dest VARCHAR(8),
-    distance_km DOUBLE PRECISION,
-    hour_of_day INT,
-    day_of_week INT,
-    month INT,
-    dep_delay_min DOUBLE PRECISION,
-    taxi_out_min DOUBLE PRECISION,
-    crs_elapsed_min DOUBLE PRECISION,
-    arr_delay_min DOUBLE PRECISION,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS gold.predictions (
-    input_record_id VARCHAR(128) PRIMARY KEY,
-    model_version VARCHAR(32) NOT NULL,
-    predicted_at TIMESTAMPTZ NOT NULL,
-    predicted_delay_min DOUBLE PRECISION,
-    score DOUBLE PRECISION,
-    status VARCHAR(16)
-);
-
 CREATE TABLE IF NOT EXISTS ops.audit_log (
     id BIGSERIAL PRIMARY KEY,
     event_time TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -131,7 +105,7 @@ CREATE TABLE IF NOT EXISTS ops.lineage (
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Role separation (F-16): viewer is read-only, operator can write predictions,
+-- Role separation (F-16): viewer is read-only, operator can write flight/quality data,
 -- admin owns schema and audit access.
 DO $$
 BEGIN
@@ -149,7 +123,7 @@ $$;
 
 GRANT USAGE ON SCHEMA silver, gold, bronze, ops TO fdp_viewer, fdp_operator, fdp_admin;
 GRANT SELECT ON ALL TABLES IN SCHEMA silver, gold, bronze TO fdp_viewer, fdp_operator, fdp_admin;
-GRANT SELECT, INSERT, UPDATE ON gold.predictions, silver.flight_states, silver.dlq_events TO fdp_operator, fdp_admin;
+GRANT SELECT, INSERT, UPDATE ON silver.flight_states, silver.dlq_events TO fdp_operator, fdp_admin;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA silver, gold, bronze, ops TO fdp_admin;
 GRANT SELECT ON ops.audit_log TO fdp_admin;
 ALTER DEFAULT PRIVILEGES IN SCHEMA gold GRANT SELECT TO fdp_viewer;

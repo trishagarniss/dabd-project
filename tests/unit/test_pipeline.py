@@ -12,7 +12,6 @@ from src.common import quality
 from src.common.config import BRONZE_DIR, GOLD_DIR, SILVER_DIR
 from src.common.lineage import record_lineage
 from src.common.storage import read_jsonl, read_latest, write_snapshot
-from src.ml.prepare_features import FEATURES, TARGET, generate_flight_ml_dataset, haversine_distance
 from src.streaming.stream_consumer import is_late, process_event
 
 
@@ -26,11 +25,6 @@ VALID = {
     "event_time": datetime.now(timezone.utc).isoformat(),
     "ingest_time": datetime.now(timezone.utc).isoformat(),
 }
-
-
-def test_haversine_distance_cgk_sub():
-    dist = haversine_distance(-6.1256, 106.6559, -7.3798, 112.7874)
-    assert 650 < dist < 730
 
 
 def test_quality_gate_accepts_complete_event():
@@ -118,19 +112,6 @@ def test_storage_handles_nested_cells(tmp_path):
     assert meta["row_count"] == 1
 
 
-def test_real_gold_feature_mart_contract():
-    frame = generate_flight_ml_dataset()
-    assert not frame.empty
-    assert set(FEATURES + [TARGET]).issubset(frame.columns)
-    assert frame[TARGET].notna().all()
-
-
-def test_dataset_contains_no_synthetic_marker():
-    frame = generate_flight_ml_dataset(n_samples=50, random_seed=7)
-    assert len(frame) == 50
-    assert "synthetic" not in json.dumps(list(frame.columns)).lower()
-
-
 def test_lineage_links_run_to_outputs(tmp_path, monkeypatch):
     import src.common.lineage as lineage
 
@@ -144,9 +125,8 @@ def test_lineage_links_run_to_outputs(tmp_path, monkeypatch):
 
 
 def test_artifacts_from_real_runs_exist():
-    assert (BRONZE_DIR / "bts_ontime_provenance.json").exists()
     assert (BRONZE_DIR / "flight_events_raw.jsonl").exists()
+    assert (GOLD_DIR / "opensky_anomaly_report.json").exists()
+    assert (GOLD_DIR / "opensky_isolation_forest.pkl").exists()
     assert not (SILVER_DIR / "flight_states_clean.parquet").exists() or \
         len(read_latest(SILVER_DIR / "flight_states_clean")) > 0
-    assert not (GOLD_DIR / "flight_delay_features.parquet").exists() or \
-        len(read_latest(GOLD_DIR / "flight_delay_features")) > 0

@@ -4,7 +4,7 @@
 
 -- Q01 [one row per active aircraft] Which aircraft are currently tracked?
 SELECT icao24, callsign, origin_country, latitude, longitude, altitude_m,
-       velocity_kmh, predicted_delay_min, last_updated
+       velocity_kmh, last_updated
 FROM gold.active_flights_mart
 ORDER BY last_updated DESC
 LIMIT 50;
@@ -20,58 +20,54 @@ SELECT icao_code, iata_code, name, country, latitude, longitude
 FROM gold.airport_dimension
 ORDER BY country, icao_code;
 
--- Q04 [one row per flight] Arrival delay for a single date (reconciliation A).
-SELECT flight_record_id, flight_date, carrier, origin, dest, distance_km,
-       dep_delay_min, arr_delay_min
-FROM gold.flight_delay_features
-WHERE flight_date = DATE '2024-01-01'
-ORDER BY flight_record_id;
+-- Q04 [one row per aircraft] Latest known state per aircraft from Silver.
+SELECT DISTINCT ON (icao24)
+       icao24, callsign, latitude, longitude, baro_altitude, velocity,
+       true_track, vertical_rate, event_time
+FROM silver.flight_states
+ORDER BY icao24, event_time DESC;
 
--- Q05 [one row per carrier/date] Daily delay by carrier.
-SELECT carrier, flight_date, COUNT(*) AS flights,
-       ROUND(AVG(arr_delay_min)::numeric, 2) AS avg_arr_delay_min,
-       MAX(arr_delay_min) AS worst_delay_min
-FROM gold.flight_delay_features
-GROUP BY carrier, flight_date
-ORDER BY flight_date, avg_arr_delay_min DESC;
+-- Q05 [one row per origin country] Active flights and average altitude by country.
+SELECT origin_country, COUNT(*) AS active_flights,
+       ROUND(AVG(altitude_m)::numeric, 1) AS avg_altitude_m,
+       ROUND(AVG(velocity_kmh)::numeric, 1) AS avg_velocity_kmh
+FROM gold.active_flights_mart
+GROUP BY origin_country
+ORDER BY active_flights DESC;
 
--- Q06 [one row per origin-destination] Busiest routes and their average delay.
-SELECT origin, dest, COUNT(*) AS flights,
-       ROUND(AVG(distance_km)::numeric, 1) AS avg_distance_km,
-       ROUND(AVG(arr_delay_min)::numeric, 2) AS avg_arr_delay_min
-FROM gold.flight_delay_features
-GROUP BY origin, dest
-ORDER BY flights DESC
-LIMIT 25;
+-- Q06 [one row per country] Airport reference coverage by country.
+SELECT country, COUNT(*) AS airports
+FROM gold.airport_dimension
+GROUP BY country
+ORDER BY airports DESC;
 
--- Q07 [one row per departure hour] Delay profile by hour of day.
-SELECT hour_of_day, COUNT(*) AS flights,
-       ROUND(AVG(dep_delay_min)::numeric, 2) AS avg_dep_delay_min,
-       ROUND(AVG(arr_delay_min)::numeric, 2) AS avg_arr_delay_min
-FROM gold.flight_delay_features
-GROUP BY hour_of_day
-ORDER BY hour_of_day;
+-- Q07 [one row per hour] Position-state volume observed per hour.
+SELECT DATE_TRUNC('hour', event_time) AS event_hour, COUNT(*) AS states
+FROM silver.flight_states
+GROUP BY 1
+ORDER BY 1 DESC;
 
--- Q08 [one row per flight] Late arrivals above 15 minutes.
-SELECT flight_record_id, origin, dest, dep_delay_min, arr_delay_min
-FROM gold.flight_delay_features
-WHERE arr_delay_min > 15
-ORDER BY arr_delay_min DESC
+-- Q08 [one row per aircraft] Fast-moving active aircraft above 800 km/h.
+SELECT icao24, callsign, origin_country, altitude_m, velocity_kmh, last_updated
+FROM gold.active_flights_mart
+WHERE velocity_kmh > 800
+ORDER BY velocity_kmh DESC
 LIMIT 100;
 
--- Q09 [one row per prediction] Inference audit with model version and status.
-SELECT input_record_id, model_version, predicted_at, predicted_delay_min, score, status
-FROM gold.predictions
-ORDER BY predicted_at DESC
-LIMIT 50;
+-- Q09 [one row per origin country] Airspace density ranking by flight count.
+SELECT origin_country, total_active_flights,
+       RANK() OVER (ORDER BY total_active_flights DESC) AS density_rank
+FROM gold.airspace_density_mart;
 
 -- Q10 [one row per date range] Reconciliation totals for two date ranges (F-13).
 SELECT
-    CASE WHEN flight_date BETWEEN DATE '2024-01-01' AND DATE '2024-01-07'
+    CASE WHEN event_time >= TIMESTAMPTZ '2026-12-01 00:00:00+00'
+              AND event_time <  TIMESTAMPTZ '2026-12-08 00:00:00+00'
          THEN 'range_A' ELSE 'range_B' END AS date_range,
-    COUNT(*) AS flights,
-    ROUND(AVG(arr_delay_min)::numeric, 2) AS avg_arr_delay_min
-FROM gold.flight_delay_features
-WHERE flight_date BETWEEN DATE '2024-01-01' AND DATE '2024-01-14'
+    COUNT(*) AS states,
+    COUNT(DISTINCT icao24) AS aircraft
+FROM silver.flight_states
+WHERE event_time >= TIMESTAMPTZ '2026-12-01 00:00:00+00'
+  AND event_time <  TIMESTAMPTZ '2026-12-15 00:00:00+00'
 GROUP BY 1
 ORDER BY 1;

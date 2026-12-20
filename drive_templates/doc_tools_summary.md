@@ -20,8 +20,7 @@ Berikut adalah ringkasan seluruh teknologi dan tools yang digunakan dalam arsite
   * **Fungsi**: 
     1. **Deduplikasi**: Memfilter pesan duplikat berdasarkan hash unik SHA-256 (`icao24 + timestamp`).
     2. **Event-Time vs Processing-Time**: Memisahkan timestamp sensor pesawat dengan waktu ingest sistem.
-    3. **Quality Gate**: Validasi null check, verifikasi rentang koordinat bumi, serta mengalihkan data rusak ke Dead Letter Queue (DLQ).
-    4. **Geospasial Haversine**: Menghitung jarak sisa penerbangan ke bandara tujuan.
+    4. **Quality Gate**: Validasi null check, verifikasi rentang koordinat bumi, serta mengalihkan data rusak ke Dead Letter Queue (DLQ).
 * **PostgreSQL 15** (Relational & Serving Marts)
   * **Fungsi**: Menyimpan data matang yang terstruktur pada layer Silver (data bersih) dan Gold (mart penerbangan aktif `gold.active_flights_mart` dan agregasi wilayah).
 * **Parquet** (Columnar Storage Format)
@@ -29,21 +28,20 @@ Berikut adalah ringkasan seluruh teknologi dan tools yang digunakan dalam arsite
 
 ---
 
-### 3. Machine Learning & Experiment Tracking (Kecerdasan Buatan)
-* **Scikit-Learn**
-  * **Fungsi**: 
-    - Melatih model **Eksperimen 1 (Baseline)** dengan algoritma *Ridge Regression* (MAE: 5.14 m, RMSE: 6.62 m).
-    - Melatih model **Eksperimen 2 (Retrained Candidate)** dengan *RandomForestRegressor* (MAE: 3.27 m, RMSE: 4.04 m) dengan peningkatan akurasi 38.88%.
-* **MLflow / Structured JSON Tracking**
-  * **Fungsi**: Melacak versioning model (v1 vs v2), menyimpan artefak `.pkl`, serta mencatat metrik evaluasi pada fixed test set bebas data leakage.
+### 3. Machine Learning & Deteksi Anomali (Kecerdasan Buatan)
+* **Scikit-Learn — Isolation Forest**
+  * **Fungsi**: Melatih model tanpa label atas enam fitur transisi posisi, kecepatan, ketinggian, dan arah pesawat dari arsip OpenSky Indonesia.
+  * **Keluaran**: Kandidat anomali statistik beserta alasan fitur yang paling menyimpang dari median batch.
+* **Versioning Artefak Batch**
+  * **Fungsi**: Menyimpan artefak model (`data/gold/opensky_isolation_forest.pkl`), laporan batch (`data/gold/opensky_anomaly_report.json`), serta mencatat versi model, versi dataset, waktu latih, dan parameter di laporan.
 
 ---
 
 ### 4. Serving Layer & User Interface (Penyajian Data)
 * **FastAPI** (Python High-Performance REST API)
-  * **Fungsi**: Menyediakan endpoint query data mart bandara/pesawat, healthcheck sistem, serta endpoint online inference `POST /api/v1/ml/predict-delay` untuk estimasi keterlambatan.
+  * **Fungsi**: Menyediakan endpoint query data mart bandara/pesawat, healthcheck sistem, laporan anomali batch, serta endpoint inferensi `POST /api/v1/ml/anomaly-inference`.
 * **React + Vite** (Modern Frontend UI)
-  * **Fungsi**: Cockpit dashboard radar bertema dark mode untuk memvisualisasikan telemetri pesawat, 4 kartu KPI bisnis, tabel radar pencarian bandara, serta kalkulator uji coba model ML langsung di browser.
+  * **Fungsi**: Dashboard live peta pergerakan pesawat, ringkasan batch anomali, alasan fitur per kandidat, serta parameter model.
 * **Lucide React**
   * **Fungsi**: Library ikon grafis visual untuk cockpit dashboard (radar, kompas, speedometer, status live).
 
