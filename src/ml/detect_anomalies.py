@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import pickle
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,7 @@ from src.common.config import BRONZE_DIR, GOLD_DIR, in_indonesia, utcnow_iso
 
 SOURCE = BRONZE_DIR / "flight_events_raw.jsonl"
 REPORT = GOLD_DIR / "opensky_anomaly_report.json"
+MODEL_ARTIFACT = GOLD_DIR / "opensky_isolation_forest.pkl"
 FEATURES = ["derived_speed_kmh", "reported_speed_kmh", "speed_gap_kmh",
             "altitude_rate_mps", "reported_vertical_rate_mps", "turn_rate_deg_s"]
 FEATURE_LABELS = {
@@ -128,6 +130,12 @@ def analyze(source: Path = SOURCE, report: Path = REPORT, max_transitions: int =
         model = IsolationForest(n_estimators=N_ESTIMATORS, contamination=CONTAMINATION, random_state=RANDOM_STATE,
                                 n_jobs=-1, max_samples=min(256, len(matrix)))
         model.fit(matrix)
+        model_version = "opensky-iforest-v1"
+        dataset_version = __import__("hashlib").sha256(matrix.tobytes()).hexdigest()[:16]
+        MODEL_ARTIFACT.parent.mkdir(parents=True, exist_ok=True)
+        with MODEL_ARTIFACT.open("wb") as artifact:
+            pickle.dump({"model": model, "features": FEATURES, "model_version": model_version,
+                         "dataset_version": dataset_version, "trained_at": utcnow_iso()}, artifact)
         scores = model.decision_function(matrix)
         labels = model.predict(matrix)
         medians = np.median(matrix, axis=0)
@@ -164,6 +172,8 @@ def analyze(source: Path = SOURCE, report: Path = REPORT, max_transitions: int =
             })
         result = {"status": "PROTOTYPE_READY", "scope": "Indonesia",
                   "method": "Isolation Forest tanpa label",
+                  "model_version": model_version, "dataset_version": dataset_version,
+                  "model_artifact": MODEL_ARTIFACT.name,
                   "parameters": {
                       "n_estimators": N_ESTIMATORS,
                       "contamination": CONTAMINATION,

@@ -1,78 +1,63 @@
-# Skrip Demo & Laporan Ringkas (F-20)
+# Skrip Demo SkyPulse
 
-## 1. Arsitektur (2 menit)
-Tunjukkan `docs/DOKUMENTASI_PROYEK.md` + `docs/adr/ADR-001..005.md`.
-Alur: **OurAirports + BTS (batch)** dan **OpenSky (stream, 30s)** →
-Redpanda/Bronze → Silver (quality gate + DLQ) → Gold (3 mart + feature store) →
-FastAPI → dashboard React. Prometheus/Grafana/Alertmanager memantau semua komponen.
+## Gambaran sistem
 
-## 2. Deploy & kesehatan (2 menit)
-```bash
+SkyPulse mengumpulkan state pesawat OpenSky yang terdeteksi di wilayah Indonesia. Producer meminta data setiap 30 detik, menyimpan event mentah ke Bronze, lalu menerbitkannya ke Redpanda. Consumer menyediakan keadaan terkini; scheduler membaca arsip Bronze untuk membentuk transisi dan memperbarui analisis Isolation Forest. API dan dashboard menyajikan hasil live serta batch.
+
+## 1. Jalankan platform
+
+```powershell
+Copy-Item .env.example .env
 docker compose up -d --build
 docker compose ps
-curl -H 'x-api-key: demo-viewer-key' http://localhost:8000/api/v1/health
 ```
-Ekspektasi: 10 service berjalan (`node-exporter` opsional lewat profile `host-metrics`);
-health mengembalikan `model_version`, `dataset_version`.
 
-## 3. Batch + kualitas (3 menit)
-```bash
-python -m src.batch.ingest_airports
-python -m src.batch.ingest_bts_ontime --sample-size 5000
-python -m src.batch.transform --backfill-start 2024-01-01 --backfill-end 2024-01-14
+Buka dashboard `http://localhost:5173`, API docs `http://localhost:8000/docs`, dan pastikan API merespons pada `GET /api/v1/health`.
+
+## 2. Tampilkan jalur stream dan batch
+
+```powershell
+docker compose logs --tail=30 producer
+docker compose logs --tail=30 consumer
+docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
 ```
-Tunjukkan `evidence/quality/quality_report_*.json` — 4.571 bandara (99,98% PASS),
-3.934 penerbangan (100% row PASS, 50 peringatan kode IATA lama) dan 3 mart Gold.
 
-## 4. Stream, event-time, dedup (3 menit)
-```bash
-python -m src.streaming.stream_producer --duration 1
-python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl
-python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl
+Perlihatkan Bronze sebagai arsip event, status pesawat live, dan ringkasan batch. Interval pengambilan stream bawaan 30 detik; batch bawaan 86.400 detik dan dapat dijalankan manual.
+
+## 3. Tampilkan hasil model
+
+Lihat tab analisis lintasan pada dashboard atau buka `GET /api/v1/ml/anomalies`. Jelaskan jumlah transisi, jumlah kandidat, parameter, dan alasan fitur. Kandidat adalah pola statistik untuk ditinjau, bukan pernyataan bahaya.
+
+Artefak model dibuat oleh batch setelah sedikitnya 100 transisi valid. Berkasnya `data/gold/opensky_isolation_forest.pkl`; laporan mencatat versi model dan fingerprint dataset.
+
+## 4. Uji inferensi satu transisi
+
+Jalankan batch agar artefak tersedia, lalu gunakan Swagger atau request API dengan kunci operator dari `.env`:
+
+```json
+{
+  "icao24": "5002eb",
+  "callsign": "T7MEL",
+  "latitude": 0.1443,
+  "longitude": 103.7378,
+  "derived_speed_kmh": 728.56,
+  "reported_speed_kmh": 754.74,
+  "speed_gap_kmh": 26.18,
+  "altitude_rate_mps": -38.1,
+  "reported_vertical_rate_mps": -10.4,
+  "turn_rate_deg_s": 3.995
+}
 ```
-Tunjukkan `evidence/replay_first_run.json` (116 ACCEPTED, 8 LATE/DLQ) dan
-`evidence/replay_second_run_idempotent.json` (124 DUPLICATE, 0 tulisan baru).
 
-## 5. ML & inference (3 menit)
-```bash
-python -m src.ml.retrain
-curl -H 'x-api-key: demo-operator-key' -H 'Content-Type: application/json' \
-  -X POST http://localhost:8000/api/v1/ml/predict-delay \
-  -d '{"input_record_id":"FL_2024_00001","distance_km":820.5,"hour_of_day":14,"day_of_week":2,"month":1,"dep_delay_min":5,"taxi_out_min":18,"crs_elapsed_min":140}'
-```
-Tunjukkan `evidence/ml/comparison.json`: baseline RMSE 11.05, candidate 12.94,
-champion `v1`. Data dari BTS asli (tanpa sintetis).
+Kirim ke `POST /api/v1/ml/anomaly-inference` menggunakan role operator. Respons memuat status, skor keputusan, versi model/dataset, dan waktu inferensi. Koordinat harus berada di Indonesia; role viewer tidak memiliki hak untuk melakukan inferensi.
 
-## 6. Dashboard & SQL (2 menit)
-Buka `http://localhost:5173` (`npm run dev` di `web-dashboard/`, Tailwind + ikon lucide).
-Tunjukkan peta **Live ADS-B Radar** (ikon pesawat OpenSky asli, berputar mengikuti
-`true_track_deg`, refresh 15s), header/main/footer yang jelas, 4 KPI, filter
-tanggal/jam/destinasi, freshness, panel reconciliation, dan `POST` inference di tab ML.
-Bandingkan `evidence/reconciliation.json` dengan `config/serving_queries.sql#Q10`.
+## 5. Observability dan pemulihan
 
-## 7. Observability, alert, keamanan (3 menit)
-- Grafana `http://localhost:3000` → dashboard "SkyPulse Operations".
-- `python -m scripts.test_alerts` → `evidence/alerts/alert_timeline.json` (3 firing + 3 resolved).
-- `curl -i http://localhost:8000/api/v1/flights/active` → 401; dengan viewer key → 200;
-  viewer POST inference → 403. Tunjukkan `logs/audit.jsonl`.
+- Grafana: `http://localhost:3000`
+- Metrik: `GET /api/v1/metrics`
+- Bukti kualitas, alert, backup, restore, dan test: lihat `docs/EVIDENCE_INDEX.md`.
+- Prosedur operasi: `docs/RUNBOOK.md`.
 
-## 8. Recovery & pengujian (2 menit)
-```bash
-python -m scripts.backup
-python -m scripts.restore --manifest backups/<stamp>/manifest.json --dry-run
-python -m pytest --cov=src --cov-report=term
-docker compose restart api
-```
-Ekspektasi: 238 file checksum cocok; 27 test PASS; coverage 55%; API kembali healthy.
+## Batas interpretasi
 
-## Kontribusi tim
-| Nama | Komponen utama |
-|---|---|
-| Alvian Damar | Deployment/isolasi, Redpanda, producer, API, observability, backup |
-| Talitha Sukma | Batch ingestion, transform/backfill, medallion, storage, lineage |
-| Stefani Ayudya | Quality gate/DLQ, event-time, dashboard, unit test |
-| Trisha Garnis | Dataset ML, eksperimen/versioning, inference |
-| Semua anggota | ADR, laporan, demo, evidence matrix |
-
-Catatan: daftar di atas diambil dari `drive_templates/Project_Tracker_dan_Pembagian_Tugas.csv`;
-nama dapat disesuaikan dengan pembagian kelas sebenarnya sebelum pengumpulan.
+Model belum memiliki label insiden tervalidasi. Karena itu precision, recall, dan F1 belum dapat dihitung; inferensi dipakai untuk membantu peninjauan data, bukan untuk keputusan keselamatan.

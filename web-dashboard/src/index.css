@@ -710,10 +710,6 @@ h1, h2, h3, p { margin: 0; }
 .data-table tbody tr:hover { background: rgba(231, 241, 251, .58); }
 .dim { color: var(--muted); }
 .inline-arrow { margin: 0 5px; color: var(--muted); vertical-align: -1px; }
-.delay-pill { display: inline-block; padding: 2px 6px; border-radius: 3px; font-family: var(--mono); font-size: 10px; }
-.delay-ok { background: var(--green-soft); color: var(--green); }
-.delay-late { background: var(--red-soft); color: var(--red); }
-
 /* ---------- Model ---------- */
 
 .experiment-list { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }

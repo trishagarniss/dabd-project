@@ -602,13 +602,13 @@ function AircraftDetail({ flight, airports, freshness, onOpenModel, fleet, route
             </div>
 
             <div className="detail-section">
-              <p className="detail-label">Prediksi delay Indonesia</p>
+              <p className="detail-label">Pola lintasan</p>
               <div className="detail-model">
                 <div>
-                  <b>Belum tersedia</b>
-                  <p className="detail-hint">Belum ada label jadwal dan waktu aktual untuk melatih model Indonesia.</p>
+                  <b>Deteksi anomali</b>
+                  <p className="detail-hint">Model menilai perubahan kecepatan, ketinggian, dan arah pada data lintasan Indonesia.</p>
                 </div>
-                <button type="button" className="button button-quiet" onClick={onOpenModel}>Lihat kesiapan</button>
+      <button type="button" className="button button-quiet" onClick={onOpenModel}>Lihat analisis</button>
               </div>
             </div>
           </div>
@@ -856,7 +856,6 @@ function DetailDrawer({ detail, onClose }) {
 
 export default function App() {
   const [tab, setTab] = useState('live')
-  const [flights, setFlights] = useState([])
   const [historicalFlights, setHistoricalFlights] = useState([])
   const [liveFlights, setLiveFlights] = useState([])
   const [snapshotArchive, setSnapshotArchive] = useState({ snapshot_count: 0, snapshots: [], latest_data: [], latest_snapshot: null })
@@ -866,12 +865,6 @@ export default function App() {
   const [selectedIcao, setSelectedIcao] = useState(null)
   const [selectedTrack, setSelectedTrack] = useState(null)
   const [trackLoading, setTrackLoading] = useState(false)
-  const [searchTerm, setSearchTerm] = useState('')
-  const [hourMax, setHourMax] = useState(23)
-  const [destination, setDestination] = useState('ALL')
-  const [dateStart, setDateStart] = useState('2024-01-01')
-  const [dateEnd, setDateEnd] = useState('2024-01-14')
-  const [reconciliation, setReconciliation] = useState(null)
   const [quality, setQuality] = useState([])
   const [health, setHealth] = useState(null)
   const [airspace, setAirspace] = useState([])
@@ -994,136 +987,7 @@ export default function App() {
     () => liveFlights.filter((f) => Number.isFinite(f.latitude) && Number.isFinite(f.longitude)),
     [liveFlights],
   )
-  const airports = useMemo(() => {
-    const values = new Set(flights.map((f) => f.dest_airport || f.dest).filter(Boolean))
-    return ['ALL', ...Array.from(values).slice(0, 40).sort()]
-  }, [flights])
-
-  const dataCoverage = useMemo(() => {
-    const dates = flights.map((f) => f.flight_date).filter(Boolean).sort()
-    const routes = new Set(flights.map((f) => `${f.origin}-${f.dest_airport || f.dest}`))
-    const carriers = new Set(flights.map((f) => f.carrier).filter(Boolean))
-    return {
-      min: dates[0] || '—',
-      max: dates.at(-1) || '—',
-      routes: routes.size,
-      carriers: carriers.size,
-      sample: flights.length,
-    }
-  }, [flights])
-
-  const batchSuggestions = useMemo(() => {
-    const term = searchTerm.trim().toLowerCase()
-    const out = []
-    const codes = [...new Set(flights.map((f) => f.dest_airport || f.dest).filter(Boolean))]
-    for (const code of codes) {
-      if (term && !String(code).toLowerCase().includes(term)) continue
-      out.push({ value: code, kind: 'Tujuan' })
-      if (out.length >= 6) break
-    }
-    for (const id of flights.map((f) => f.flight_record_id).filter(Boolean)) {
-      if (out.length >= 8) break
-      if (term && !String(id).toLowerCase().includes(term)) continue
-      out.push({ value: id, kind: 'ID' })
-    }
-    return out
-  }, [flights, searchTerm])
-
-  const filteredFlights = useMemo(() => flights.filter((f) => {
-    const hour = Number(f.hour_of_day ?? 0)
-    const code = String(f.dest_airport || f.dest || '')
-    const term = searchTerm.toLowerCase()
-    return hour <= hourMax
-      && (destination === 'ALL' || code === destination)
-      && (!term || String(f.flight_record_id || '').toLowerCase().includes(term) || code.toLowerCase().includes(term))
-  }), [flights, hourMax, destination, searchTerm])
-
-  const stats = useMemo(() => {
-    const values = (key) => filteredFlights
-      .map((row) => Number(row[key])).filter(Number.isFinite)
-    const delays = values('arr_delay_min')
-    const distances = values('distance_km')
-    const mean = (arr) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0
-    return {
-      total: filteredFlights.length,
-      avgDelay: mean(delays).toFixed(1),
-      avgDistance: mean(distances).toFixed(0),
-      onTime: delays.length ? `${Math.round((delays.filter((d) => d <= 15).length / delays.length) * 100)}%` : '—',
-    }
-  }, [filteredFlights])
-
-  const buckets = useMemo(() => {
-    const groups = [
-      { label: '≤ -15 mnt', tone: '#1d6f96', test: (d) => d <= -15 },
-      { label: '-15 – 15 mnt', tone: '#147a5b', test: (d) => d > -15 && d <= 15 },
-      { label: '15 – 60 mnt', tone: '#b07a1e', test: (d) => d > 15 && d <= 60 },
-      { label: '60 – 120 mnt', tone: '#a95518', test: (d) => d > 60 && d <= 120 },
-      { label: '> 120 mnt', tone: '#b42318', test: (d) => d > 60 && d <= 120 ? false : d > 120 },
-    ]
-    const delays = filteredFlights.map((f) => Number(f.arr_delay_min)).filter(Number.isFinite)
-    const total = delays.length || 1
-    return groups.map((group) => {
-      const count = delays.filter(group.test).length
-      return { ...group, count, pct: Math.round((count / total) * 100) }
-    })
-  }, [filteredFlights])
-
-  const hourly = useMemo(() => {
-    const counts = Array(24).fill(0)
-    filteredFlights.forEach((f) => {
-      const hour = Number(f.hour_of_day)
-      if (Number.isInteger(hour) && hour >= 0 && hour <= 23) counts[hour] += 1
-    })
-    const peak = counts.indexOf(Math.max(...counts))
-    return { counts, max: Math.max(...counts, 1), peak }
-  }, [filteredFlights])
-
-  const topRoutes = useMemo(() => {
-    const map = new Map()
-    filteredFlights.forEach((f) => {
-      const code = f.dest_airport || f.dest
-      if (!code) return
-      const entry = map.get(code) || { code, count: 0, delaySum: 0, delayN: 0 }
-      entry.count += 1
-      const delay = Number(f.arr_delay_min)
-      if (Number.isFinite(delay)) { entry.delaySum += delay; entry.delayN += 1 }
-      map.set(code, entry)
-    })
-    return [...map.values()].sort((a, b) => b.count - a.count).slice(0, 5)
-      .map((entry) => ({ ...entry, avg: entry.delayN ? entry.delaySum / entry.delayN : NaN }))
-  }, [filteredFlights])
-
-  const batchColumns = [
-    { key: 'flight_record_id', label: 'ID penerbangan' },
-    { key: 'origin', label: 'Dari' },
-    { key: 'dest_airport', label: 'Ke' },
-    { key: 'distance_km', label: 'Jarak km' },
-    { key: 'hour_of_day', label: 'Jam' },
-    { key: 'dep_delay_min', label: 'Delay berangkat mnt' },
-    { key: 'arr_delay_min', label: 'Delay tiba mnt' },
-  ]
-
-  const flightColumns = [
-    { key: 'flight_record_id', label: 'ID', mono: true },
-    { key: 'origin', label: 'Dari', mono: true },
-    { key: 'dest_airport', label: 'Ke', mono: true },
-    { key: 'distance_km', label: 'Jarak', format: (v) => `${num(v)} km` },
-    { key: 'arr_delay_min', label: 'Delay tiba', format: (v) => `${num(v, 1)} mnt` },
-  ]
-
-  const exportCsv = () => downloadCsv(filteredFlights, batchColumns, `bts-delay-${dateStart}-${dateEnd}.csv`)
-
-  const resetBatch = () => {
-    setSearchTerm('')
-    setHourMax(23)
-    setDestination('ALL')
-    setDateStart('2024-01-01')
-    setDateEnd('2024-01-14')
-  }
-
-  const openFlightDetail = (title, sub, rows) => setDetail({
-    kicker: 'Detail penerbangan', title, sub, columns: flightColumns, rows,
-  })
+  const airports = useMemo(() => airportRows, [airportRows])
 
   const openQualityDetail = (report) => setDetail({
     kicker: 'Detail quality gate',
@@ -1233,7 +1097,7 @@ export default function App() {
             <div className="page-meta">
               <span className="badge"><span className="meta-label">{tab === 'ml' ? 'MODEL BATCH' : 'MODEL INDONESIA'}</span> {tab === 'ml'
                 ? anomalyReport.status === 'PROTOTYPE_READY' ? 'Isolation Forest · prototipe' : 'menunggu batch'
-                : tab === 'batch' ? 'arsip sekunder' : 'prediksi delay belum tersedia'}</span>
+                : tab === 'batch' ? 'arsip sekunder' : 'analisis lintasan Indonesia'}</span>
               <span className="badge"><span className="meta-label">DATA</span> {freshness ? `${freshness} lalu` : 'menunggu'}</span>
               {tab === 'batch' && <button type="button" className="button button-quiet" onClick={() => setTab('snapshots')}>Kembali ke arsip posisi</button>}
             </div>
@@ -1304,7 +1168,7 @@ export default function App() {
         )}
 
         {tab === 'batch' && <div className="stack"><Panel kicker="OpenSky REST · Indonesia" title="Riwayat penerbangan bandara utama" action={<button type="button" className="button button-quiet" onClick={() => downloadCsv(historicalFlights, [{key:'service_date_utc',label:'Tanggal UTC'},{key:'movement',label:'Pergerakan'},{key:'airport_icao',label:'Bandara'},{key:'icao24',label:'ICAO24'},{key:'callsign',label:'Callsign'},{key:'firstSeen',label:'First seen epoch'},{key:'lastSeen',label:'Last seen epoch'}], 'opensky-indonesia-historical-flights.csv')}><Download size={13}/> Ekspor CSV</button>}>
-          <div className="recon-row"><Globe size={13}/><span>OpenSky /flights/arrival + /departure · {num(historicalFlights.length)} penerbangan historis tersimpan. First/last seen adalah waktu epoch, bukan label delay.</span></div>
+          <div className="recon-row"><Globe size={13}/><span>OpenSky /flights/arrival + /departure · {num(historicalFlights.length)} penerbangan historis tersimpan. First/last seen adalah waktu pengamatan OpenSky.</span></div>
           {historicalFlights.length ? <div className="table-wrap"><table className="data-table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>Bandara</th><th>ICAO24</th><th>Callsign</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>{historicalFlights.map((row) => <tr key={row.event_id}><td>{row.service_date_utc}</td><td>{row.movement}</td><td className="mono">{row.airport_icao}</td><td className="mono">{row.icao24}</td><td>{row.callsign || '—'}</td><td className="mono">{row.firstSeen}</td><td className="mono">{row.lastSeen}</td></tr>)}</tbody></table></div> : <p className="empty-note">Arsip penerbangan historis belum berisi data. Job OpenSky perlu sukses mengumpulkan hasil; lihat log service opensky-history.</p>}
         </Panel></div>}
 
@@ -1428,7 +1292,7 @@ export default function App() {
                   <div><span>Riwayat penerbangan</span><b className="mono">{num(historicalFlights.length)}</b></div>
                   <div><span>Bandara batch terpakai</span><b className="mono">{num(new Set(historicalFlights.map((row) => row.airport_icao)).size)}</b></div>
                 </div>
-                <p className="panel-foot">Live dan snapshot memakai posisi di dalam geofence Indonesia. Riwayat batch mengambil arrival/departure dari bandara utama Indonesia. Katalog OurAirports tetap global sebagai referensi; model delay lama belum mewakili Indonesia. Quality gate pada tab Kualitas hanya menilai stream dan arsip OpenSky Indonesia.</p>
+                <p className="panel-foot">Live, snapshot, dan riwayat penerbangan yang ditampilkan berfokus pada wilayah Indonesia. Quality gate menilai stream dan arsip OpenSky Indonesia.</p>
               </Panel>
             </div>
           </div>
@@ -1507,7 +1371,7 @@ export default function App() {
                 ))}
               </div>
               <div className="hour-axis"><span>lebih lama</span><span>terbaru</span></div>
-              <p className="panel-foot">Hanya validasi stream dan arsip OpenSky Indonesia. Data katalog bandara global dan BTS tidak masuk tren ini. Klik batang untuk membuka detail.</p>
+              <p className="panel-foot">Tren ini merangkum validasi stream dan arsip posisi OpenSky Indonesia. Klik batang untuk membuka detail.</p>
             </Panel>
 
             <Panel kicker="Quality gate · Indonesia" title="Hasil validasi terakhir"

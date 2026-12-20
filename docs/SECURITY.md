@@ -3,11 +3,11 @@
 ## Matriks akses
 | Peran | Kunci (demo) | Dapat | Tidak dapat |
 |---|---|---|---|
-| viewer | `demo-viewer-key` | Semua GET query/mart, quality, lineage, experiments, metrics | Inference, perubahan skema/audit |
-| operator | `demo-operator-key` | Semua viewer + `POST /api/v1/ml/predict-delay` | Akses `ops.audit_log`, DDL |
+| viewer | `demo-viewer-key` | Semua GET query/mart, quality, lineage, experiments, metrics | Inferensi model, perubahan skema/audit |
+| operator | `demo-operator-key` | Semua viewer + `POST /api/v1/ml/anomaly-inference` | Akses `ops.audit_log`, DDL |
 | admin | `demo-admin-key` | Semua + DDL / tabel audit | — (tetap tercatat di audit) |
 
-Status kode teruji: 401 untuk kunci tidak ada/salah, 403 untuk viewer pada inference
+Status akses: 401 untuk kunci tidak ada/salah, 403 untuk viewer pada inferensi
 (`tests/unit/test_api.py`, `logs/audit.jsonl`).
 
 ## Secret & jaringan

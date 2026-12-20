@@ -1,42 +1,21 @@
-# Profiling & Trade-off (F-19)
+# Profiling dan trade-off SkyPulse
 
-## Metode pengukuran
-Skrip: `scripts/profile_pipeline.py`. Warm-up = 3 panggilan, sampel = 30 panggilan,
-input sama (`data/gold/flight_delay_features.parquet`, 124 event Bronze, request API
-`/api/v1/flights/active?limit=20`), seed = 42. Perangkat dan data mentah:
-`evidence/profiling/summary.json`, `evidence/profiling/raw_metrics.csv`, log
-`evidence/profiling/profile_run.txt`.
+## Pengukuran yang tersedia
 
-## Hasil (pengukuran sebenarnya)
-| Metrik | p50 | p95 | Unit |
-|---|---:|---:|---|
-| Throughput tulis batch (Parquet upsert) | 43,381 | — | rows/s |
-| Freshness event stream (umur event Bronze) | 571.4 | 813.4 | s |
-| Latensi serving | 8.28 | 10.13 | ms |
-| CPU proses | 23.1 | — | % |
-| Memory proses | 219.2 | — | MB |
-| Disk free | 395,054 | — | MB |
+Skrip `scripts/profile_pipeline.py` dan bukti pada `evidence/profiling/` merekam throughput penyimpanan, freshness event, latensi serving, serta penggunaan resource. Artefak lama tersebut berasal dari eksekusi bertanggal 21 November 2026 dan bukan pengukuran endpoint inferensi anomali yang baru ditambahkan.
 
-## Analisis
-- **Sebelum vs sesudah:** sebelum perbaikan, consumer hanya `log.info` (0 baris ditulis
-  ke Silver), tidak ada metrik, dan 4 unit test dengan coverage tidak dicatat. Sesudah:
-  124 event di-replay → 116 diterima ke Silver/Gold + 8 DLQ, metrik dan log terstruktur,
-  27 test lulus dengan coverage 55% (`evidence/test_output.txt`).
-- **Bottleneck:** freshness p50 ~571s karena sampel Bronze adalah *snapshot statis* yang
-  diambil sekitar 9 menit sebelum profiling, bukan aliran langsung. Producer sebenarnya
-  polling tiap 30 detik; pada mode live freshness diperkirakan < 60s. Ini perlu diuji ulang
-  dengan producer berjalan (rujuk alert B).
-- **Serving:** p95 ~10 ms — jauh di bawah budget 200 ms; API membaca Parquet langsung.
-- **Storage:** throughput ~43k rows/s memadai untuk 5k baris BTS per batch harian. Biaya
-  utama adalah penulisan `version=*` tiap snapshot; retensi dibatasi 5 versi per dataset
-  (`FDP_MAX_SNAPSHOT_VERSIONS`) dan perlu dipantau bila data bertambah.
-- **Resource budget Docker:** Redpanda 768 MB, Postgres 512 MB, API 1 GB, consumer &
-  producer 512 MB masing-masing, Prometheus 512 MB, Alertmanager 256 MB, Grafana 512 MB.
-  Total nominal ~4.1 GB RAM; cocok untuk satu mesin demo.
+## Pengukuran yang perlu diulang untuk versi saat ini
 
-## Trade-off utama
-1. Parquet + Postgres (ADR-002): analitik cepat vs perlu sinkronisasi dua storage.
-2. Redpanda lokal (ADR-001): replay/offset benar vs operasi broker perlu dipantau.
-3. Tracking JSONL (ADR-004): ringan & dapat diaudit vs tidak ada UI MLflow.
-4. Quality gate peringatan untuk kode bandara lama (ADR-003): data sah tidak dibuang vs
-   perlu peninjauan manual pemetaan IATA.
+1. Jalankan producer dan scheduler agar input berasal dari alur OpenSky aktif.
+2. Catat throughput pembentukan transisi, waktu pelatihan, ukuran artefak, serta latensi endpoint `POST /api/v1/ml/anomaly-inference`.
+3. Laporkan p50 dan p95 dari beberapa puluh request dengan input valid yang sama, beserta penggunaan CPU/memori.
+4. Catat freshness terpisah dari waktu pengambilan data dan waktu inferensi.
+
+Sebelum pengukuran ulang, gunakan angka lama hanya sebagai konteks historis dan jangan menganggapnya sebagai hasil performa model aktif.
+
+## Trade-off
+
+- Isolation Forest tanpa label bisa mulai dipakai untuk penapisan, tetapi tidak menghasilkan metrik kualitas berlabel.
+- Arsip Bronze mendukung replay dan batch, dengan biaya baca ulang sebanding ukuran arsip.
+- Penyimpanan artefak lokal sederhana untuk demo, tetapi membutuhkan backup dan pencatatan versi yang disiplin.
+- Redpanda memisahkan producer dan consumer serta mendukung replay; broker tetap perlu dipantau.

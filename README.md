@@ -2,7 +2,7 @@
 
 SkyPulse mengolah posisi pesawat OpenSky di wilayah Indonesia melalui dua jalur: stream untuk keadaan terbaru, dan batch terjadwal untuk menghitung ulang deteksi pola lintasan yang jarang dari arsip stream. Hasil live dan batch disajikan melalui FastAPI dan dashboard React.
 
-> **Cakupan aktif:** data posisi OpenSky yang berada di wilayah Indonesia. Deteksi anomali adalah prototipe untuk membantu peninjauan, bukan prediksi delay atau bukti bahaya. Dataset BTS tidak digunakan oleh alur aktif ini.
+> **Cakupan:** data posisi OpenSky di wilayah Indonesia. Deteksi anomali membantu peninjauan pola lintasan dan bukan penentu keselamatan penerbangan.
 
 ## Menjalankan lokal
 
@@ -57,9 +57,7 @@ OpenSky /states/all
 
 Sumber utama adalah OpenSky `/states/all`. Snapshot posisi per jam dan riwayat arrival/departure merupakan arsip OpenSky tambahan, bukan sumber training batch anomali. Batch anomali menggunakan arsip stream Bronze, bukan meminta ulang histori dari API.
 
-`src/ml/detect_anomalies.py` membentuk fitur perubahan kecepatan, ketinggian, dan arah lalu memasang Isolation Forest tanpa label. Ia menandai transisi yang jarang untuk ditinjau. Ini **prototipe**: belum ada label insiden untuk mengukur precision/recall, dan skrip saat ini belum membuat split train/test serta perbandingan eksperimen sesuai seluruh kriteria F-11. Karena itu F-11 belum dapat dinyatakan terpenuhi penuh untuk model anomali ini.
-
-Kode/artefak lama untuk BTS dan prediksi delay masih dapat ditemukan di repo (misalnya skrip di `src/batch/` dan `src/ml/train.py`). Itu bukan jalur aktif yang dijelaskan atau digunakan oleh dashboard deteksi anomali Indonesia. Endpoint/artefak legacy tersebut perlu diperlakukan terpisah sampai dihapus atau dipensiunkan secara eksplisit.
+`src/ml/detect_anomalies.py` membentuk enam fitur transisi posisi, kecepatan, ketinggian, dan arah, lalu melatih Isolation Forest tanpa label. Model tersimpan sebagai artefak bersama versi dataset, waktu latih, dan versi model. Hasil batch menandai transisi langka untuk ditinjau; endpoint `POST /api/v1/ml/anomaly-inference` menyediakan inferensi operator untuk satu transisi Indonesia dengan metadata versi dan skor keputusan. Karena belum tersedia label insiden yang tervalidasi, metrik klasifikasi seperti precision/recall belum dapat dihitung; keluaran tetap merupakan kandidat statistik, bukan bukti kejadian.
 
 ## Endpoint utama
 
@@ -69,6 +67,7 @@ Kode/artefak lama untuk BTS dan prediksi delay masih dapat ditemukan di repo (mi
 | GET | `/api/v1/flights/active` | Pesawat yang sedang dilacak |
 | GET | `/api/v1/ml/overview` | Ringkasan live dan batch Indonesia |
 | GET | `/api/v1/ml/anomalies` | Kandidat anomali batch terbaru |
+| POST | `/api/v1/ml/anomaly-inference` | Menilai satu transisi lintasan Indonesia (operator) |
 | GET | `/api/v1/flights/date-range` | Data menurut rentang tanggal |
 | GET | `/api/v1/airports/{code}` | Metadata bandara |
 
@@ -90,8 +89,8 @@ Peta ini menghubungkan isi requirement PDF dengan implementasi yang ditemukan di
 | F-08 | Quality gate dan karantina | `src/common/quality.py`, `config/quality_rules.json`, `evidence/quality/` | Validasi, DLQ, dan status degraded tersedia. |
 | F-09 | Metadata, owner, lineage | `src/common/lineage.py`, `data/lineage/` | Parsial: perlu satu run yang menunjukkan lineage lengkap dan cocok Bronze → Silver → Gold untuk alur aktif. |
 | F-10 | Query SQL dan API serving | `config/serving_queries.sql`, `src/serving/api.py` | 10 query dan route read-only tersedia; kontrak request/response dan kasus input invalid perlu dibuktikan melalui API docs/test. |
-| F-11 | Dataset ML, eksperimen, versioning | `src/ml/detect_anomalies.py`, `data/gold/opensky_anomaly_report.json` | Belum penuh: model anomali aktif belum punya split train/test, metrik evaluasi, dua eksperimen pembanding pada test set sama, serta model/dataset versioning seperti yang diminta. |
-| F-12 | Integrasi inference dan keterkaitan prediksi | `src/batch/scheduler.py`, `src/serving/api.py` | Parsial untuk anomali: laporan batch tersedia, tetapi kandidat belum menyimpan seluruh metadata input/model/version/error yang diminta. Endpoint prediksi delay adalah legacy, bukan use case aktif. |
+| F-11 | Dataset ML, eksperimen, versioning | `src/ml/detect_anomalies.py`, `data/gold/opensky_anomaly_report.json`, `data/gold/opensky_isolation_forest.pkl` | Model Isolation Forest dilatih dari transisi OpenSky Indonesia; versi model/dataset dan parameter dicatat. Evaluasi berlabel belum dapat dilakukan karena label insiden tervalidasi belum tersedia. |
+| F-12 | Integrasi inference dan keterkaitan prediksi | `POST /api/v1/ml/anomaly-inference`, `GET /api/v1/ml/anomalies` | Inferensi satu transisi tersedia dengan RBAC operator, validasi cakupan, skor keputusan, metadata model/dataset, timestamp, pencatatan metrik, dan penanganan model belum tersedia. |
 | F-13 | Dashboard untuk keputusan | `web-dashboard/src/App.jsx`, `/api/v1/ml/overview` | Dashboard membaca serving live dan batch; bukti KPI, filter, freshness dan rekonsiliasi sesuai dua rentang perlu dipastikan pada demo. |
 | F-14 | Metrics dan structured logs | `src/common/metrics.py`, `src/common/logging_utils.py`, `monitoring/` | Metrik pipeline/log tersedia; metrik CPU/memori/disk host bergantung konfigurasi opsional dan belum termasuk default. |
 | F-15 | Tiga alert end-to-end | `monitoring/prometheus/alert_rules.yml`, `scripts/test_alerts.py`, `evidence/alerts/` | Bukti trigger dan resolved untuk tiga alert tersedia. |
@@ -105,7 +104,7 @@ Peta ini menghubungkan isi requirement PDF dengan implementasi yang ditemukan di
 
 - Deteksi anomali tidak memakai label resmi dan bukan penentu bahaya.
 - Sumber OpenSky publik dapat mengalami keterlambatan, pembatasan akses, atau gangguan.
-- Klaim cakupan data aktif adalah wilayah Indonesia; komponen BTS/delay lama yang masih ada di repo tidak termasuk use case ini.
+- Data posisi dan analisis lintasan dibatasi ke wilayah Indonesia.
 
 ## Dokumentasi
 

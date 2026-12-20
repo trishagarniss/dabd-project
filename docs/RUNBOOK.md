@@ -13,8 +13,8 @@ python -m pytest --cov=src --cov-report=term
   severity `critical`, owner `data-engineering`.
 - **Diagnosis:** `logs/structured.jsonl` (cari `"status":"FAILED"`, `job`, `run_id`),
   `evidence/jobs/airports_<batch_id>.json`, `evidence/metrics/job_*.jsonl`.
-- **Tindakan:** jalankan ulang job terkait dengan `--retry 2`; periksa sumber
-  (OurAirports/BTS) dan checksum. Rerun bersifat idempoten karena `batch_id` dan `keys`.
+- **Tindakan:** jalankan ulang job terkait dengan `--retry 2`; periksa ketersediaan
+  OpenSky, input Bronze, dan checksum. Rerun bersifat idempoten karena `batch_id` dan `keys`.
 - **Clear:** metrik FAILED berhenti, status alert `resolved`, dicatat oleh webhook.
 
 ## B. StreamLagOrFreshnessHigh
@@ -76,8 +76,7 @@ Service `opensky-history` mengambil kedatangan dan keberangkatan hari UTC sebelu
 di maksimal 30 bandara Indonesia bertipe `large_airport`/`medium_airport`, dipilih dari
 `data/reference/airports_reference.csv`. Data mentah disimpan terpisah di
 `data/bronze/opensky_flights_indonesia.jsonl`. Dua endpoint flight dipanggil per bandara;
-REST hanya menyediakan penerbangan yang sudah direkonstruksi dari hari sebelumnya,
-bukan delay jadwal atau state vector per jam. Job memerlukan OAuth2.
+REST menyediakan penerbangan yang sudah direkonstruksi dari hari sebelumnya. Job memerlukan OAuth2.
 Jalankan dengan `docker compose up -d --build opensky-history`; cek hasilnya melalui
 `docker compose logs --tail=30 opensky-history`.
 

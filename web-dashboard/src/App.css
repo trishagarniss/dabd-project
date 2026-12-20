@@ -256,23 +256,6 @@ td {
   font-family: monospace;
 }
 
-.badge-delay {
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-weight: 600;
-  font-size: 12px;
-}
-
-.delay-high {
-  background: rgba(239, 68, 68, 0.15);
-  color: #ef4444;
-}
-
-.delay-low {
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-}
-
 .status-badge.live {
   background: rgba(56, 189, 248, 0.1);
   color: var(--accent-blue);

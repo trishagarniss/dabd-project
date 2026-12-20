@@ -133,12 +133,52 @@ class DelayPredictionResponse(BaseModel):
     status: str
 
 
+class AnomalyInferenceRequest(BaseModel):
+    icao24: str = Field(..., min_length=6, max_length=6, pattern=r"^[0-9a-fA-F]{6}$")
+    callsign: str | None = Field(default=None, max_length=16)
+    latitude: float = Field(..., ge=-11.0, le=6.0)
+    longitude: float = Field(..., ge=95.0, le=141.0)
+    derived_speed_kmh: float = Field(..., ge=0, le=1600)
+    reported_speed_kmh: float = Field(..., ge=0, le=1600)
+    speed_gap_kmh: float = Field(..., ge=0, le=1600)
+    altitude_rate_mps: float = Field(..., ge=-100, le=100)
+    reported_vertical_rate_mps: float = Field(..., ge=-100, le=100)
+    turn_rate_deg_s: float = Field(..., ge=0, le=360)
+
+
+ANOMALY_MODEL_PATH = GOLD_DIR / "opensky_isolation_forest.pkl"
+ANOMALY_MODEL: Any = None
+ANOMALY_MODEL_META: dict[str, Any] = {}
+
+
+def _load_anomaly_model() -> None:
+    global ANOMALY_MODEL, ANOMALY_MODEL_META
+    if not ANOMALY_MODEL_PATH.exists():
+        return
+    modified = ANOMALY_MODEL_PATH.stat().st_mtime
+    if ANOMALY_MODEL is not None and modified <= float(ANOMALY_MODEL_META.get("artifact_mtime", 0)):
+        return
+    try:
+        with ANOMALY_MODEL_PATH.open("rb") as artifact:
+            payload = pickle.load(artifact)
+        ANOMALY_MODEL = payload.get("model")
+        ANOMALY_MODEL_META = {k: payload.get(k) for k in ("model_version", "dataset_version", "trained_at")}
+        ANOMALY_MODEL_META["artifact_mtime"] = modified
+    except (OSError, pickle.PickleError, AttributeError, EOFError):
+        ANOMALY_MODEL = None
+
+
+_load_anomaly_model()
+
+
 @app.get("/api/v1/health", tags=["System"])
 def health_check() -> dict[str, Any]:
+    _load_anomaly_model()
     return {
         "status": "HEALTHY", "timestamp": utcnow_iso(), "run_id": RUN_ID,
-        "model_loaded": MODEL is not None, "model_version": MODEL_VERSION,
-        "dataset_version": dataset_version(),
+        "model_loaded": ANOMALY_MODEL is not None,
+        "model_version": ANOMALY_MODEL_META.get("model_version"),
+        "dataset_version": ANOMALY_MODEL_META.get("dataset_version"),
     }
 
 
@@ -449,6 +489,39 @@ def get_anomaly_report(role: str = Depends(require_role("viewer"))) -> dict[str,
         return json.loads(ANOMALY_REPORT.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         raise HTTPException(status_code=503, detail="Laporan prototipe anomali tidak dapat dibaca")
+
+
+@app.post("/api/v1/ml/anomaly-inference", tags=["ML Inference"])
+def infer_trajectory_anomaly(payload: AnomalyInferenceRequest,
+                             role: str = Depends(require_role("operator"))) -> dict[str, Any]:
+    """Score one Indonesia trajectory transition using the latest trained model artifact."""
+    from src.ml.detect_anomalies import FEATURES
+    if not in_indonesia(payload.latitude, payload.longitude):
+        raise HTTPException(status_code=422, detail="Koordinat berada di luar cakupan Indonesia")
+    _load_anomaly_model()
+    if ANOMALY_MODEL is None:
+        inference("MODEL_UNAVAILABLE", "opensky-iforest-unavailable")
+        raise HTTPException(status_code=503, detail="Model anomali belum tersedia; jalankan batch setelah data cukup.")
+    values = payload.model_dump()
+    vector = [[values[name] for name in FEATURES]]
+    try:
+        score = float(ANOMALY_MODEL.decision_function(vector)[0])
+        prediction = int(ANOMALY_MODEL.predict(vector)[0])
+    except Exception as exc:
+        inference("ERROR", str(ANOMALY_MODEL_META.get("model_version") or "unknown"))
+        raise HTTPException(status_code=422, detail=f"Data transisi tidak dapat dinilai: {exc}")
+    version = str(ANOMALY_MODEL_META.get("model_version") or "opensky-iforest-v1")
+    inference("SUCCESS", version)
+    return {
+        "icao24": payload.icao24.lower(), "callsign": payload.callsign,
+        "scope": "Indonesia", "model_version": version,
+        "dataset_version": ANOMALY_MODEL_META.get("dataset_version"),
+        "model_trained_at": ANOMALY_MODEL_META.get("trained_at"),
+        "inferred_at": utcnow_iso(), "anomaly": prediction == -1,
+        "decision_score": round(score, 6),
+        "status": "ANOMALY_CANDIDATE" if prediction == -1 else "WITHIN_TYPICAL_RANGE",
+        "notice": "Hasil adalah penanda pola statistik untuk ditinjau, bukan bukti bahaya.",
+    }
 
 
 @app.get("/api/v1/ml/overview", tags=["ML Governance"])
