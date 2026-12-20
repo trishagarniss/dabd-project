@@ -1191,16 +1191,20 @@ export default function App() {
                 { key: 'altitude_rate_mps', label: 'Laju altitude m/s' },
                 { key: 'turn_rate_deg_s', label: 'Laju belok derajat/s' },
               ], 'opensky-indonesia-anomali.csv')}><Download size={13} /> Ekspor CSV</button> : null}>
-              <div className="recon-row"><Info size={13} /><span>{anomalyReport.notice || anomalyReport.message || 'Isolation Forest tanpa label membandingkan perubahan posisi, kecepatan, ketinggian, dan arah.'} {anomalyReport.reported_count < anomalyReport.anomaly_count ? `Ditampilkan ${num(anomalyReport.reported_count)} skor tertinggi dari ${num(anomalyReport.anomaly_count)} kandidat.` : ''}</span></div>
-              {anomalyReport.parameters && <div className="anomaly-method" aria-label="Parameter deteksi anomali">
-                <b>Parameter model</b>
-                <span>{anomalyReport.parameters.n_estimators} pohon</span>
-                <span>kontaminasi {num(anomalyReport.parameters.contamination * 100, 0)}%</span>
-                <span>{num(anomalyReport.parameters.max_samples)} sampel per pohon</span>
-                <span>minimal {num(anomalyReport.parameters.minimum_transitions)} transisi</span>
-                <span>jarak state 5–600 detik</span>
-                <details><summary>Fitur yang dianalisis</summary><p>Kecepatan hasil posisi, kecepatan yang dilaporkan, selisih keduanya, laju perubahan ketinggian, laju vertikal, dan laju perubahan arah.</p></details>
-              </div>}
+              <div className="recon-row anomaly-notice"><Info size={13} /><span>{anomalyReport.notice || anomalyReport.message || 'Isolation Forest tanpa label membandingkan perubahan posisi, kecepatan, ketinggian, dan arah.'} {anomalyReport.reported_count < anomalyReport.anomaly_count ? `Ditampilkan ${num(anomalyReport.reported_count)} skor tertinggi dari ${num(anomalyReport.anomaly_count)} kandidat.` : ''}</span></div>
+              {anomalyReport.parameters && <section className="anomaly-method" aria-label="Parameter deteksi anomali">
+                <div className="anomaly-method-heading"><b>Parameter model</b><span>Konfigurasi batch Isolation Forest</span></div>
+                <div className="anomaly-parameter-grid">
+                  <div><b>{anomalyReport.parameters.n_estimators}</b><span>Pohon</span></div>
+                  <div><b>{num(anomalyReport.parameters.contamination * 100, 0)}%</b><span>Kontaminasi</span></div>
+                  <div><b>{num(anomalyReport.parameters.max_samples)}</b><span>Sampel per pohon</span></div>
+                  <div><b>{num(anomalyReport.parameters.minimum_transitions)}</b><span>Transisi minimum</span></div>
+                  <div><b>5–600 dtk</b><span>Jarak antar-state</span></div>
+                </div>
+                <details className="anomaly-feature-details"><summary>Fitur yang dianalisis <span>6 atribut transisi</span></summary>
+                  <ul><li>Kecepatan dari perpindahan posisi</li><li>Kecepatan yang dilaporkan OpenSky</li><li>Selisih kedua kecepatan</li><li>Laju perubahan ketinggian</li><li>Laju vertikal OpenSky</li><li>Laju perubahan arah</li></ul>
+                </details>
+              </section>}
               {anomalyReport.anomalies?.length ? (
                 <div className="table-wrap"><table className="data-table"><thead><tr>
                   <th>Waktu UTC</th><th>ICAO24</th><th>Callsign</th><th>Skor</th>
@@ -1214,7 +1218,7 @@ export default function App() {
                   <td className="mono">{num(row.turn_rate_deg_s, 3)}°/s</td>
                   <td className="anomaly-reasons">{row.reasons?.length ? row.reasons.slice(0, 2).map((reason) => <span key={reason.feature} title={`Median batch: ${num(reason.batch_median, 2)}; jarak dari median: ${num(reason.distance_from_typical_band, 1)} unit IQR`}>
                     {reason.label}: <b>{num(reason.value, 2)}</b>
-                  </span>) : 'Alasan belum tersedia pada laporan lama'}</td>
+                  </span>) : 'Batch lama; jalankan ulang analisis untuk penjelasan fitur.'}</td>
                 </tr>)}</tbody></table></div>
               ) : <p className="empty-note">{anomalyReport.status === 'NOT_RUN'
                 ? 'Batch menunggu dijalankan oleh service scheduler dari arsip Bronze.'

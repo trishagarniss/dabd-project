@@ -723,6 +723,24 @@ h1, h2, h3, p { margin: 0; }
 
 .predict-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; padding: 14px 16px; }
 .predict-result { border-top: 1px solid var(--line-soft); }
+
+.anomaly-notice { align-items: flex-start; line-height: 1.55; }
+.anomaly-method { display: grid; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); color: var(--muted); }
+.anomaly-method-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+.anomaly-method-heading b { color: var(--ink); font-size: 13px; }
+.anomaly-method-heading span { color: var(--muted); font-size: 11px; }
+.anomaly-parameter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; }
+.anomaly-parameter-grid > div { display: grid; gap: 3px; min-height: 54px; align-content: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(231, 241, 251, .48); }
+.anomaly-parameter-grid b { color: var(--ink); font-family: var(--mono); font-size: 14px; font-variant-numeric: tabular-nums; }
+.anomaly-parameter-grid span { color: var(--muted); font-size: 10px; }
+.anomaly-feature-details { padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.anomaly-feature-details summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--blue-deep); font-size: 11px; font-weight: 600; }
+.anomaly-feature-details summary span { color: var(--muted); font-weight: 400; }
+.anomaly-feature-details ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 6px 20px; margin: 10px 0 2px; padding-left: 18px; color: var(--ink-soft); font-size: 11px; line-height: 1.45; }
+.anomaly-reasons { min-width: 270px; max-width: 380px; white-space: normal !important; }
+.anomaly-reasons span { display: block; margin: 0 0 4px; padding: 3px 8px; border: 1px solid var(--line-soft); border-radius: 6px; background: rgba(231, 241, 251, .52); color: var(--ink-soft); font-size: 11px; line-height: 1.45; }
+.anomaly-reasons span:last-child { margin-bottom: 0; }
+.anomaly-reasons b { color: var(--ink); font-family: var(--mono); }
 .result-box { margin: 14px 16px; padding: 12px; border: 1px solid; border-radius: 4px; }
 .result-ok { border-color: #bfe0d0; background: var(--green-soft); }
 .result-warn { border-color: #ecd3ae; background: var(--amber-soft); }
