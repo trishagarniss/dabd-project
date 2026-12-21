@@ -1,249 +1,251 @@
-# Narasi dan Audit Presentasi Final SkyPulse (DABD)
+# Narasi Presentasi Final SkyPulse (DABD)
 
-Dokumen ini disusun berdasarkan berkas `PresentasiFinal_SkyPulse_DABD.pdf` (**12 slide**, tanggal pada sampul **21 Desember 2026**). Setiap bagian berisi ringkasan isi slide, naskah narasi Bahasa Indonesia yang siap dibacakan (lengkap dengan penjelasan sebab-akibat di balik angka dan istilah teknis), serta temuan audit yang perlu diperhatikan sebelum presentasi.
-
----
-
-## 1. Ringkasan Temuan Kunci (Audit Deck)
-
-1. **Bagian `05 OPERASI` di agenda belum punya slide.** Slide 3 menjanjikan lima bagian sampai `05 OPERASI (Alert, mutu, roadmap)`, sedangkan slide berhenti di Slide 12 (`DASHBOARD`). Bagian `04 PENYAJIAN` juga hanya membahas dashboard dan belum memberi slide khusus untuk kontrak API.
-2. **Nomor langkah ganda di Slide 7.** Pada bagian `JALUR BATCH`, langkah keempat (`LATIH & NILAI MODEL`) dan langkah kelima (`TULIS LAPORAN GOLD`) sama-sama bernomor `04`.
-3. **Salah ketik dan tata letak minor.**
-   - Slide 4 (`BATASAN`): kurang spasi pada `tindakan.Karena`.
-   - Slide 5 (`ARSITEKTUR`): kurang spasi pada `30detik`.
-   - Slide 6 (`ARSITEKTUR JALUR STREAM`): judul `ARSITEKTUR` bertumpuk dengan subjudul `JALUR STREAM`.
-   - Slide 8 (`LAPISAN DATA`): kotak `PostgreSQL` berada tepat di bawah kolom `BRONZE`, padahal perannya menyimpan metadata pipeline dan tabel serving (bukan data mentah Bronze).
-   - Slide 11 (`PENJELASAN KANDIDAT ANOMALI`): spasi sebelum titik dua pada `kandidat :`.
-4. **Angka yang perlu dijembatani secara lisan:**
-   - **Slide 7 vs Slide 10:** `24.144` transisi dengan `1%` kontaminasi menghasilkan `242` kandidat (pembulatan ke atas), lalu hanya `200` skor tertinggi yang disimpan di laporan.
-   - **Slide 11:** Persentase `54%`, `43,5%`, dan `2,5%` berjumlah pas `100%` karena hanya menghitung **pemicu utama teratas** dari `200` kandidat di laporan (bukan total `242` kandidat, dan bukan gabungan tiga alasan).
-   - **Slide 12:** Tangkapan layar dashboard memperlihatkan `Diperbarui 3264s lalu` (sekitar 54 menit). Presenter perlu siap menjelaskan bahwa itu kondisi jeda saat tangkapan layar diambil, sementara interval refresh UI adalah `15 detik`.
+Disusun berdasarkan `PresentasiFinal_SkyPulse_DABD.pdf` (**13 slide**, tanggal sampul **21 Desember 2026**). Setiap slide memuat ringkasan poin tampilan dan naskah narasi lengkap Bahasa Indonesia yang siap dibacakan.
 
 ---
 
-## 2. Narasi Lengkap Tiap Slide (Slide 1 - 12)
+## Slide 1: Sampul - SKYPULSE
 
-### Slide 1: Sampul - SKYPULSE
+**Poin di slide:**
+- Judul: `SKYPULSE`
+- Keterangan: `KELOMPOK 4`, `21 DESEMBER 2026`, `DESAIN APLIKASI DAN BIG DATA`
 
-- **Tujuan slide:** Membuka presentasi, memperkenalkan nama platform, mata kuliah, kelompok, dan tanggal.
-- **Elemen kunci:** Judul besar `SKYPULSE`, keterangan `KELOMPOK 4`, `21 DESEMBER 2026`, dan label `DESAIN APLIKASI DAN BIG DATA`.
+**Narasi:**
 
-**Naskah Narasi:**
-
-> Selamat pagi/siang Bapak/Ibu dosen dan rekan-rekan sekalian. Perkenalkan, kami dari Kelompok 4. Pada kesempatan kali ini, kami akan mempresentasikan proyek akhir mata kuliah Desain Aplikasi dan Big Data yang kami beri nama **SkyPulse**. Fokus utama proyek ini adalah membangun platform data penerbangan di wilayah Indonesia dari hulu ke hilir, mulai dari penarikan data pergerakan pesawat secara langsung hingga penyajian hasil analisisnya. Mari kita masuk ke pengenalan tim dan gambaran inti proyek di slide berikutnya.
-
----
-
-### Slide 2: Identitas Proyek dan Tim - SKYPULSE
-
-- **Tujuan slide:** Menjelaskan ringkasan satu kalimat tentang apa yang dibangun SkyPulse serta memperkenalkan keempat anggota kelompok.
-- **Elemen kunci:** Subjudul `PLATFORM DATA PENERBANGAN INDONESIA BERBASIS OPENSKY`; `KEY FACT`; anggota: Stefani Ayudya P (`L0224011`), Trisha Garnis W (`L0224012`), Alvian Damar B H (`L0224014`), Talitha Sukma M (`L0224037`).
-
-**Naskah Narasi:**
-
-> Singkatnya, SkyPulse adalah platform data penerbangan khusus wilayah Indonesia yang mengambil data posisi pesawat dari OpenSky. Inti alurnya kami rangkum di kotak kiri: kami mengubah *state* atau catatan posisi pesawat yang masih mentah menjadi kandidat anomali lintasan yang siap ditinjau pengguna.
->
-> Untuk mewujudkannya, kami menggabungkan empat komponen utama: jalur *stream* untuk memantau kondisi terkini, arsip data berlapis agar riwayat bisa diaudit dan diolah ulang, pemrosesan *batch* terjadwal untuk melatih model, dan dashboard interaktif untuk menyajikannya.
->
-> Proyek ini dikerjakan oleh Kelompok 4 yang beranggotakan Stefani Ayudya, Trisha Garnis, Alvian Damar, dan Talitha Sukma. Selanjutnya, mari kita lihat peta bahasan presentasi hari ini.
+> Selamat pagi/siang Bapak/Ibu dosen dan teman-teman sekalian. Kami dari Kelompok 4 akan mempresentasikan proyek akhir mata kuliah Desain Aplikasi dan Big Data yang kami beri nama **SkyPulse**. Secara garis besar, SkyPulse adalah platform data penerbangan untuk wilayah Indonesia yang menangani data dari penarikan langsung hingga penyajian dan pemantauannya. Mari kita masuk ke pengenalan tim dan gambaran inti proyek di slide berikutnya.
 
 ---
 
-### Slide 3: Agenda - YANG AKAN DIBAHAS
+## Slide 2: Identitas Proyek dan Tim - SKYPULSE
 
-- **Tujuan slide:** Memberi gambaran alur pemaparan dari konteks sampai penyajian.
-- **Elemen kunci:** `01 KONTEKS` (Masalah, tujuan, batasan), `02 ARSITEKTUR` (Stream, batch, layer data), `03 MODEL` (Fitur, model, hasil), `04 PENYAJIAN` (API, dashboard), `05 OPERASI` (Alert, mutu, roadmap).
+**Poin di slide:**
+- Subjudul: `PLATFORM DATA PENERBANGAN INDONESIA BERBASIS OPENSKY`
+- `KEY FACT`: Dari *state* pesawat mentah sampai kandidat anomali lintasan yang bisa ditinjau: stream, arsip berlapis, batch terjadwal, dan dashboard.
+- Anggota Kelompok 4:
+  - Stefani Ayudya P (`L0224011`)
+  - Trisha Garnis W (`L0224012`)
+  - Alvian Damar B H (`L0224014`)
+  - Talitha Sukma M (`L0224037`)
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Pembahasan kami hari ini terbagi menjadi lima bagian utama. Pertama, **Konteks**, yang merangkum masalah di lapangan, tujuan sistem, serta batasan proyek agar lingkupnya jelas. Kedua, **Arsitektur**, yang menguraikan cara kerja jalur *stream*, jalur *batch*, dan pembagian lapisan data. Ketiga, **Model**, meliputi pemilihan enam fitur lintasan, cara kerja Isolation Forest, serta bagaimana sistem menjelaskan kandidat anomali. Keempat, **Penyajian**, yaitu bagaimana data dilayani lewat API dan ditampilkan pada dashboard. Terakhir, kami juga menyinggung aspek **Operasi** terkait pemantauan kualitas data dan rencana pengembangan ke depan. Kita mulai dari bagian pertama, yaitu Konteks.
-
-*(Catatan presenter: Karena slide fisik berhenti di `DASHBOARD` dan belum memuat slide khusus `05 OPERASI`, sampaikan poin operasi/mutu secara singkat di akhir Slide 12 atau siapkan catatan tambahan saat tanya jawab.)*
+> SkyPulse adalah platform data penerbangan Indonesia berbasis **OpenSky**. Inti dari proyek ini bisa dilihat di kotak *Key Fact* sebelah kiri: kami mengolah catatan posisi pesawat yang masih mentah menjadi kandidat anomali lintasan yang siap ditinjau pengguna.
+>
+> Untuk mencapainya, sistem ini memadukan empat pilar utama, yaitu jalur *stream* untuk kondisi terkini, arsip data berlapis agar riwayat tetap terjaga, pemrosesan *batch* terjadwal untuk melatih model, dan dashboard untuk visualisasi. Proyek ini disusun oleh Kelompok 4 yang beranggotakan Stefani Ayudya, Trisha Garnis, Alvian Damar, dan Talitha Sukma. Berikutnya adalah agenda pembahasan kita hari ini.
 
 ---
 
-### Slide 4: Konteks - MASALAH, TUJUAN, DAN BATASAN
+## Slide 3: Agenda - YANG AKAN DIBAHAS
 
-- **Tujuan slide:** Menjelaskan alasan arsitektur dua jalur (stream + batch) dibutuhkan, target yang dicapai sistem, serta batasan klaim hasil model.
-- **Elemen kunci:** 3 masalah (`Real-time`, `Stream saja tidak cukup`, `Anomali butuh penjelasan`); 4 tujuan; batasan geofence Indonesia, kandidat statistik tanpa label tervalidasi (`precision`, `recall`, `F1-score` belum dapat dihitung).
+**Poin di slide:**
+- `01 KONTEKS`: Masalah, tujuan, batasan
+- `02 ARSITEKTUR`: Stream, batch, layer data
+- `03 MODEL`: Fitur, model, hasil
+- `04 PENYAJIAN`: API, dashboard
+- `05 OPERASI`: Alert, mutu, roadmap
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Ada tiga masalah utama yang melatarbelakangi perancangan SkyPulse. Pertama, kebutuhan **real-time**: posisi, kecepatan, dan arah pesawat berubah setiap detik, sehingga pengguna membutuhkan tampilan keadaan udara yang terus segar. Kedua, **stream saja tidak cukup**: jika data hanya lewat di aliran langsung tanpa disimpan, kita tidak bisa menghitung ulang pola pergerakan atau mengaudit kejadian yang sudah berlalu. Ketiga, **anomali butuh penjelasan**: menandai satu pergerakan sebagai "aneh" saja tidak membantu peninjau; sistem harus menunjukkan fitur mana yang menyimpang dan seberapa jauh penyimpangannya.
->
-> Untuk menjawab tiga masalah itu, kami menetapkan empat tujuan: membangun pipeline OpenSky dua jalur (*stream* dan *batch*) dari satu sumber arsip yang sama, menyusun lapisan data Bronze, Silver, dan Gold beserta API *read-only* (hanya baca), menerapkan model tanpa label untuk menandai transisi lintasan yang jarang beserta alasannya, serta menyajikan dashboard khusus Indonesia untuk memantau armada aktif, hasil *batch*, dan kualitas data.
->
-> Kami juga menegaskan batasan proyek sejak awal. Cakupan analisis dibatasi pada pesawat di dalam *geofence* (batas wilayah geografis) Indonesia, dan hanya pada pasangan posisi berurutan yang atribut gerak serta lokasinya lengkap. Selain itu, model Isolation Forest di sini menghasilkan **kandidat anomali statistik**, bukan penentu penyebab kejadian, bukan penilai tingkat bahaya, dan bukan rekomendasi tindakan operasional. Karena belum tersedia dataset insiden berlabel yang tervalidasi, metrik klasik seperti *precision*, *recall*, dan *F1-score* belum dapat dihitung. Dengan konteks tersebut, mari kita masuk ke arsitektur sistemnya.
-
----
-
-### Slide 5: Gambaran Umum - ARSITEKTUR
-
-- **Tujuan slide:** Memperlihatkan hubungan antara jalur *stream* dan jalur *batch* yang bertumpu pada arsip Bronze yang sama.
-- **Elemen kunci:** Jalur Stream (poll `30 detik`, OpenSky `/states/all` -> Producer -> Bronze JSONL append-only -> Redpanda -> Consumer validasi/dedup/DLQ -> Serving FastAPI + Dashboard); Jalur Batch (saat start + tiap `24 jam`, bercabang dari Bronze -> Scheduler -> Fitur Transisi `6` fitur -> Isolation Forest tanpa label `1%` -> Gold Report JSON + `model.pkl`).
-
-**Naskah Narasi:**
-
-> Slide ini menunjukkan arsitektur SkyPulse secara utuh dalam satu pandangan. Prinsip utamanya adalah **satu sumber arsip melayani dua jalur pemrosesan**.
->
-> Pada **jalur stream** di baris atas, Producer menarik data *states/all* dari OpenSky setiap 30 detik. Sebelum dikirim ke jalur antrean, data mentah langsung dicatat ke lapisan **Bronze** dalam format JSONL secara *append-only* (hanya menambah baris baru tanpa menimpa data lama). Setelah itu, event dikirim ke broker pesan **Redpanda**, lalu diproses oleh **Consumer** untuk validasi, *deduplikasi* (penyaringan data ganda), dan pemisahan data rusak ke DLQ (*Dead Letter Queue* atau antrean karantina). Data bersihnya langsung diteruskan ke lapisan **Serving**, yaitu FastAPI dan Dashboard.
->
-> Sementara itu, pada **jalur batch** di baris bawah, proses tidak meminta ulang data ke OpenSky, melainkan membaca langsung arsip Bronze yang sudah terkumpul. Scheduler berjalan saat sistem mulai dan berulang setiap 24 jam untuk membentuk 6 fitur transisi, melatih model Isolation Forest tanpa label dengan ambang kontaminasi 1%, lalu menghasilkan laporan Gold beserta berkas model `.pkl`. Mari kita bedah masing-masing jalur lebih dekat, dimulai dari jalur *stream*.
+> Presentasi kami dibagi menjadi lima bagian. Pertama, **Konteks**, yang membahas masalah, tujuan, dan batasan proyek. Kedua, **Arsitektur**, yang menguraikan jalur *stream*, jalur *batch*, dan lapisan datanya. Ketiga, **Model**, mulai dari perancangan fitur, cara kerja Isolation Forest, hingga cara sistem menjelaskan kandidat anomali. Keempat, **Penyajian**, yang menampilkan hasil akhirnya lewat API dan dashboard. Kelima, **Operasi**, yang mencakup pemantauan kesehatan sistem, peringatan dini, serta mekanisme pencadangan dan pemulihan. Kita mulai dari bagian pertama, yaitu Konteks.
 
 ---
 
-### Slide 6: ARSITEKTUR JALUR STREAM
+## Slide 4: Konteks - MASALAH, TUJUAN, DAN BATASAN
 
-- **Tujuan slide:** Menjelaskan enam tahapan di jalur *stream* dari penarikan OpenSky sampai animasi pesawat di dashboard, termasuk mekanisme menjaga kualitas data di Consumer.
-- **Elemen kunci:** `01 Poll OpenSky`, `02 Simpan ke Bronze`, `03 Publish`, `04 Consumer` (disorot kuning), `05 Serving`, `06 Dashboard` (`15 detik`).
+**Poin di slide:**
+- **Masalah:** `01 REAL-TIME` (keadaan terkini tetap segar), `02 STREAM SAJA TIDAK CUKUP` (butuh arsip untuk hitung ulang dan audit), `03 ANOMALI BUTUH PENJELASAN` (perlu tahu fitur penyimpang dan jaraknya).
+- **Tujuan:** `01` Pipeline OpenSky dua jalur dari arsip yang sama; `02` Lapisan Bronze, Silver, Gold dengan API *read-only*; `03` Model tanpa label beserta alasannya; `04` Dashboard Indonesia (armada live, hasil batch, kualitas data).
+- **Batasan:** Geofence Indonesia, atribut posisi dan gerak memadai, keluaran berupa kandidat anomali statistik (bukan penentuan penyebab, tingkat bahaya, atau rekomendasi tindakan), serta belum ada label kejadian tervalidasi sehingga `precision`, `recall`, dan `F1-score` belum dapat dihitung.
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Jalur *stream* bekerja melalui enam langkah berurutan untuk memastikan data tetap segar sekaligus aman dari data rusak.
+> Ada tiga masalah utama yang ingin diselesaikan oleh SkyPulse. Pertama, sifat data penerbangan yang **real-time**: posisi, kecepatan, dan arah pesawat berubah setiap detik, sehingga sistem harus menjaga tampilan kondisi terkini tetap segar. Kedua, **stream saja tidak cukup**: apabila data hanya lewat di aliran langsung tanpa disimpan, kita tidak bisa mengaudit kejadian lama atau menghitung ulang pola pergerakan. Ketiga, **anomali butuh penjelasan**: menandai sebuah transisi sebagai "aneh" belum cukup membantu pengguna jika tidak disertai informasi fitur mana yang menyimpang dan seberapa jauh penyimpangannya.
 >
-> Langkah pertama, **Poll OpenSky**: sistem mengambil titik posisi terkini dari `/states/all` dalam kotak koordinat Indonesia, lalu menyaringnya agar hanya pesawat di dalam *geofence* yang masuk. Langkah kedua, **Simpan ke Bronze**: setiap event mentah ditambah metadata langsung ditulis ke berkas JSONL sebelum dipublikasikan. Mengapa disimpan dulu sebelum dipublikasikan? Agar jika jalur *stream* di hilir bermasalah, rekaman mentahnya tidak hilang dan tetap bisa diputar ulang.
+> Dari masalah tersebut, kami menetapkan empat tujuan: membangun pipeline OpenSky dua jalur (*stream* dan *batch*) yang bertumpu pada arsip yang sama; menata penyimpanan menjadi lapisan Bronze, Silver, dan Gold yang dilayani lewat API *read-only* (hanya baca); menerapkan model tanpa label yang menandai transisi lintasan jarang beserta alasannya; dan menyediakan dashboard Indonesia yang memadukan armada live, hasil batch, dan kualitas data.
 >
-> Langkah ketiga, **Publish**: event dikirim ke topik Redpanda. Langkah keempat yang kami soroti adalah **Consumer**, karena di sinilah gerbang mutu data berada. Consumer memvalidasi kelengkapan isi data, melakukan deduplikasi berdasarkan ID event agar catatan yang sama tidak dihitung dua kali, menangani data yang datang terlambat, dan mengirim event yang gagal validasi ke DLQ agar tidak mencemari data utama.
->
-> Langkah kelima, **Serving**: keadaan terbaru tiap pesawat disediakan melalui API *read-only*. Terakhir, pada langkah keenam, **Dashboard** melakukan *polling* API setiap 15 detik, dan di antara jeda pembaruan tersebut ikon pesawat tetap bergerak secara halus berdasarkan arah dan kecepatannya. Berikutnya, kita lihat bagaimana jalur *batch* mengolah arsip Bronze yang sama.
+> Kami juga menetapkan batasan yang jelas. Analisis hanya mencakup pesawat di dalam *geofence* (batas wilayah geografis) Indonesia dan hanya memproses pasangan *state* dengan atribut posisi serta gerak yang lengkap. Model Isolation Forest di sini menghasilkan **kandidat anomali statistik**, bukan penentu penyebab, tingkat bahaya, ataupun rekomendasi tindakan. Karena belum tersedia label kejadian yang tervalidasi, metrik evaluasi klasik seperti *precision*, *recall*, dan *F1-score* belum dapat dihitung. Selanjutnya, mari kita masuk ke gambaran arsitektur sistemnya.
 
 ---
 
-### Slide 7: JALUR BATCH & Jadwal Eksekusi
+## Slide 5: Gambaran Umum - ARSITEKTUR
 
-- **Tujuan slide:** Menunjukkan alur pemrosesan arsip historis menjadi kandidat anomali dan membuktikan angka eksekusi batch aktual.
-- **Elemen kunci:** `1.877.967` state di `flight_events_raw.jsonl`; `24.144` transisi valid (`airborne`, `5–600 detik`); `242` kandidat dari Isolation Forest dan `200` skor tertinggi disimpan; batch terakhir `20 Des 2026`, `22.33.29` - `22.34.38 WIB` (`± 69 detik`), interval `86.400 dtk (24 jam)`, status `READY`.
+**Poin di slide:**
+- **Jalur Stream (polling tiap `30 detik`):** OpenSky (`states/all`) -> Producer (`poll 30 detik, metadata`) -> Bronze (`JSONL, append-only`) -> Redpanda (`topik event`) -> Consumer (`validasi, dedup, DLQ`) -> Serving (`FastAPI + Dashboard`).
+- **Jalur Batch (saat start, lalu tiap `24 jam`, dari Bronze):** Scheduler (`start + tiap 24 jam`) -> Fitur Transisi (`6 fitur per pasangan`) -> Isolation Forest (`tanpa label, 1%`) -> Gold Report (`JSON + model.pkl`).
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Berbeda dengan jalur *stream* yang fokus pada posisi terkini, jalur *batch* melihat riwayat pergerakan dari waktu ke waktu melalui lima tahap.
+> Slide ini merangkum keseluruhan arsitektur SkyPulse dalam dua jalur yang berbagi satu sumber arsip.
 >
-> Pertama, scheduler membaca arsip Bronze dari berkas `flight_events_raw.jsonl` yang sudah berisi **1.877.967 catatan posisi** (*state*), tanpa perlu meminta ulang histori ke server OpenSky. Kedua, semua catatan tersebut dikelompokkan dan diurutkan per pesawat berdasarkan kode unik **ICAO24**, lalu dua catatan yang berurutan dipasangkan sebagai kandidat transisi.
+> Di baris atas adalah **jalur stream**. Setiap 30 detik, Producer memanggil endpoint `states/all` milik OpenSky dan menambahkan metadata. Sebelum masuk ke antrean stream, data mentah langsung disimpan ke lapisan **Bronze** dalam format JSONL secara *append-only* (hanya menambah baris baru tanpa mengubah catatan lama). Setelah aman tersimpan, event dikirim ke broker **Redpanda**, lalu diproses oleh **Consumer** untuk validasi skema, deduplikasi (mencegah data ganda), serta pemisahan data gagal ke *Dead Letter Queue* (DLQ). Data bersihnya kemudian tersedia di lapisan **Serving** melalui FastAPI dan Dashboard.
 >
-> Ketiga, pasangan itu disaring: kedua titik harus dalam kondisi mengudara (*airborne*) dan selang waktunya berada di rentang **5 hingga 600 detik**. Mengapa dibatasi 5 sampai 600 detik? Jika terlalu rapat di bawah 5 detik, selisih pembulatan koordinat bisa memicu lonjakan kecepatan semu; sedangkan jika lewat dari 10 menit, kita kehilangan konteks pergerakan yang berkesinambungan. Dari hampir 1,88 juta catatan mentah tadi, penyaringan ini menghasilkan **24.144 transisi valid** yang siap dianalisis.
->
-> Keempat, enam fitur dihitung untuk tiap transisi dan dimasukkan ke model Isolation Forest. Dengan target kontaminasi 1%, model menandai **242 kandidat anomali**, lalu **200 kandidat dengan skor tertinggi** disimpan ke laporan agar fokus peninjauan tetap terarah. Kelima, seluruh hasil ditulis ke laporan Gold (`opensky_anomaly_report.json`), artefak model `.pkl`, catatan *lineage* (jejak asal-usul data), metrik, dan *snapshot*.
->
-> Di panel kanan terlihat catatan eksekusi batch terakhir pada **20 Desember 2026** pukul **22.33.29 WIB** hingga **22.34.38 WIB**, dengan durasi sekitar **69 detik**, status **READY**, serta jadwal rutin tiap **24 jam** yang juga bisa dipicu manual lewat perintah scheduler. Sekarang mari kita lihat bagaimana seluruh berkas hasil *stream* dan *batch* tersebut ditata dalam lapisan data.
-
-*(Catatan presenter: Langkah terakhir tertulis nomor `04` lagi di slide, tapi tetap bacakan sebagai langkah "kelima" agar alur lisan tetap benar.)*
+> Di baris bawah adalah **jalur batch**. Jalur ini tidak memanggil ulang OpenSky, melainkan membaca arsip Bronze yang sudah terkumpul. Scheduler berjalan saat sistem mulai dan berulang setiap 24 jam untuk membentuk 6 fitur transisi per pasangan posisi, melatih model Isolation Forest tanpa label dengan ambang 1%, lalu menulis laporan Gold dalam bentuk JSON serta berkas model `.pkl`. Mari kita lihat detail masing-masing jalur, dimulai dari jalur *stream*.
 
 ---
 
-### Slide 8: LAPISAN DATA (Bronze, Silver, Gold)
+## Slide 6: ARSITEKTUR JALUR STREAM
 
-- **Tujuan slide:** Membedakan peran penyimpanan mentah, data tervalidasi, dan produk analitik siap konsumsi beserta tata kelolanya.
-- **Elemen kunci:**
-  - `BRONZE`: `flight_events_raw.jsonl`, `opensky_states_hourly.jsonl`, `opensky_flights_indonesia.jsonl`.
-  - `SILVER`: `flight_states_clean` (Parquet berversi), `dlq_events.parquet`, `dedup.sqlite3`.
-  - `GOLD`: `opensky_anomaly_report.json`, `opensky_isolation_forest.pkl`, `gold marts (.parquet)`.
-  - Tata kelola bawah: `PostgreSQL` (metadata pipeline & tabel serving), `Lineage` (input -> output tiap run), `Retensi` (maks. `5` versi snapshot per dataset).
+**Poin di slide:**
+- `01 Poll OpenSky`: Ambil `/states/all` dalam kotak cakupan Indonesia, saring dengan geofence.
+- `02 Simpan ke Bronze`: Event mentah + metadata ditulis *append-only* ke JSONL sebelum dipublikasikan.
+- `03 Publish`: Event masuk topik stream Redpanda.
+- `04 Consumer` (disorot): Validasi, dedup berdasarkan event ID, tangani event terlambat, kirim yang gagal ke DLQ.
+- `05 Serving`: Keadaan terbaru per pesawat tersedia lewat API *read-only*.
+- `06 Dashboard`: Polling API tiap `15 detik`; ikon pesawat tetap bergerak di antara pembaruan.
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Untuk menjaga agar data mentah tidak tercampur dengan hasil olahan, SkyPulse menerapkan arsitektur tiga lapis: Bronze, Silver, dan Gold.
+> Jalur *stream* mengalir melalui enam langkah terstruktur. Langkah pertama, **Poll OpenSky**: sistem menarik posisi pesawat dalam kotak koordinat Indonesia lalu menyaringnya sesuai batas *geofence*. Langkah kedua, **Simpan ke Bronze**: catatan mentah beserta metadata langsung ditulis ke arsip JSONL sebelum dipublikasikan ke broker pesan. Tujuannya agar bila komponen hilir mengalami gangguan, data mentah tetap aman untuk diputar ulang.
 >
-> Lapisan **Bronze** adalah arsip mentah tempat semua data masuk dicatat apa adanya. Di sini ada arsip stream `flight_events_raw.jsonl`, cuplikan posisi per jam, serta riwayat kedatangan dan keberangkatan. Fungsinya sebagai sumber *replay* (pemutaran ulang), audit, dan bahan baku jalur *batch*.
+> Langkah ketiga, **Publish**: event masuk ke topik Redpanda untuk dibaca oleh Consumer. Langkah keempat yang kami soroti adalah **Consumer**, karena di tahap inilah gerbang mutu data berjalan. Consumer memvalidasi format data, menyaring duplikat berdasarkan ID event, menangani data yang datang terlambat, dan mengarahkan event yang gagal validasi ke DLQ agar tidak merusak data bersih.
 >
-> Lapisan **Silver** berisi data yang sudah lolos validasi dan pembersihan. Data bersih disimpan dalam format Parquet per pesawat di `flight_states_clean` agar pembacaan analitik jauh lebih cepat dibanding JSON mentah. Sementara itu, catatan yang gagal validasi dikarantina di `dlq_events.parquet`, dan daftar ID event yang sudah pernah diproses dicatat di `dedup.sqlite3` untuk mencegah duplikasi.
->
-> Lapisan **Gold** adalah hasil matang yang langsung dikonsumsi oleh API dan dashboard, yaitu laporan anomali `opensky_anomaly_report.json`, model terlatih `opensky_isolation_forest.pkl`, serta *gold marts* berisi ringkasan kepadatan udara, bandara, dan penerbangan aktif.
->
-> Di bagian bawah, sistem ini ditopang oleh **PostgreSQL** untuk menyimpan metadata pipeline dan tabel *serving*, pencatatan **Lineage** agar setiap run bisa ditelusuri dari input hingga outputnya, serta kebijakan **Retensi** yang menjaga maksimal 5 versi *snapshot* per dataset supaya penyimpanan tetap terkendali. Setelah melihat wadah datanya, mari kita masuk ke bagian ketiga: bagaimana fitur dan model bekerja.
+> Langkah kelima, **Serving**: kondisi terkini setiap pesawat diekspos melalui API *read-only*. Terakhir pada langkah keenam, **Dashboard** mengambil pembaruan dari API setiap 15 detik, dan di antara jeda tersebut ikon pesawat tetap digerakkan secara halus agar pergerakan di peta terasa berkesinambungan. Setelah jalur *stream*, mari kita lihat bagaimana jalur *batch* bekerja.
 
 ---
 
-### Slide 9: 6 FITUR
+## Slide 7: JALUR BATCH & Jadwal Eksekusi
 
-- **Tujuan slide:** Menjelaskan syarat pemilihan data latih dan arti enam fitur numerik yang menjadi masukan model.
-- **Elemen kunci:** Syarat state: ICAO24 sama, `on_ground = false`, selang `5–600 detik`, dalam geofence Indonesia, minimal `100` dan maksimal `100.000` transisi. Enam fitur: `derived_speed_kmh`, `reported_speed_kmh`, `speed_gap_kmh` (`km/jam`), `altitude_rate_mps`, `reported_vertical_rate_mps` (`m/s`), dan `turn_rate_deg_s` (`°/detik`).
+**Poin di slide:**
+- **Alur Jalur Batch:**
+  - `BACA ARSIP BRONZE`: Memindai `1.877.967` state dari `flight_events_raw.jsonl` (bukan meminta ulang histori ke OpenSky).
+  - `KELOMPOKKAN PER PESAWAT`: State diurutkan per `ICAO24`; pasangan berurutan dijadikan kandidat transisi.
+  - `SARING TRANSISI VALID`: Keduanya *airborne* dan berjarak `5–600 detik`; terbentuk `24.144` transisi.
+  - `LATIH & NILAI MODEL`: `6` fitur per transisi -> Isolation Forest -> `242` kandidat, `200` skor tertinggi disimpan.
+  - `TULIS LAPORAN GOLD`: `opensky_anomaly_report.json`, artefak model `.pkl`, catat *lineage*, metrik, dan *snapshot*.
+- **Jadwal & Eksekusi:** Batch terakhir `20 Des 2026`, mulai `22.33.29 WIB`, selesai `22.34.38 WIB`, durasi `± 69 detik`, interval `86.400 dtk (24 jam)`, status `READY`, serta perintah eksekusi manual via `docker compose exec scheduler`.
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Model tidak membaca koordinat mentah secara langsung, melainkan membaca perubahan gerak antar dua titik berurutan. Di kotak kiri tercantum lima syarat ketat sebelum sepasang *state* dijadikan satu baris data latih: berasal dari pesawat yang sama, keduanya sedang mengudara (*on_ground = false*), berjarak 5 sampai 600 detik, berada di dalam *geofence* Indonesia, dan jumlah datanya minimal 100 hingga maksimal 100.000 transisi agar pelatihan tetap stabil dan ringan.
+> Jalur *batch* mengolah arsip historis melalui lima tahapan utama. Pertama, sistem memindai **1.877.967 catatan posisi** (*state*) langsung dari berkas `flight_events_raw.jsonl` di Bronze, tanpa membebani server OpenSky untuk meminta ulang data lama. Kedua, seluruh catatan diurutkan per pesawat berdasarkan kode unik **ICAO24**, lalu dua titik yang berurutan dipasangkan menjadi kandidat transisi.
 >
-> Dari setiap transisi valid, kami mengekstrak **enam fitur** yang tertera di tabel kanan. Tiga fitur pertama mengukur kecepatan dalam satuan km/jam: `derived_speed_kmh` adalah kecepatan yang dihitung dari jarak perpindahan posisi dibagi waktu; `reported_speed_kmh` adalah kecepatan yang dilaporkan oleh sinyal OpenSky; dan `speed_gap_kmh` adalah selisih mutlak keduanya. Fitur selisih kecepatan ini sangat penting karena langsung mendeteksi jika lompatan posisi di peta tidak masuk akal dibanding kecepatan yang dilaporkan pesawat.
+> Ketiga, pasangan tersebut disaring agar hanya menyisakan transisi yang valid secara fisik: kedua titik harus berada di udara (*airborne*) dan berselang waktu antara **5 hingga 600 detik**. Rentang ini penting supaya selang yang terlalu sempit tidak memicu lonjakan kecepatan semu akibat pembulatan posisi, sementara selang di atas 10 menit tidak membandingkan dua segmen terbang yang terputus. Dari hampir 1,88 juta catatan mentah, penyaringan menghasilkan **24.144 transisi valid**.
 >
-> Dua fitur berikutnya mengukur perubahan vertikal dalam meter per detik, yaitu laju perubahan ketinggian dari posisi dan laju vertikal laporan OpenSky. Fitur keenam adalah `turn_rate_deg_s` atau laju belok dalam derajat per detik untuk menangkap perubahan arah yang mendadak. Keenam angka inilah yang menjadi input utama model Isolation Forest di slide berikutnya.
+> Keempat, enam fitur dihitung untuk tiap transisi dan dinilai oleh Isolation Forest. Model menandai **242 kandidat anomali** (sekitar 1% dari transisi valid), lalu **200 kandidat dengan skor tertinggi** disimpan agar peninjauan tetap fokus. Kelima, sistem menulis laporan Gold (`opensky_anomaly_report.json`), menyimpan berkas model `.pkl`, serta mencatat *lineage* (jejak asal-usul data), metrik eksekusi, dan *snapshot*.
+>
+> Pada panel **Jadwal & Eksekusi** di kanan terlihat hasil run batch terakhir pada **20 Desember 2026** dari pukul **22.33.29** hingga **22.34.38 WIB** dengan durasi sekitar **69 detik** dan status **READY**. Secara bawaan, batch berjalan otomatis setiap **24 jam** (`86.400 detik`) dan juga dapat dipicu manual lewat perintah scheduler yang tertera. Berikutnya, mari kita lihat penataan seluruh berkas ini dalam tiga lapisan data.
 
 ---
 
-### Slide 10: ISOLATION FOREST
+## Slide 8: LAPISAN DATA
 
-- **Tujuan slide:** Menjelaskan logika kerja Isolation Forest, konfigurasi parameter, dan alasan hasil model disimpan sebagai artefak berversi tanpa label.
-- **Elemen kunci:** 3 langkah (`Pisahkan secara acak`, `Hitung panjang jalur`, `Terapkan ambang 1%`); parameter: `100` pohon (`n_estimators`), `1%` (`contamination = 0,01`), `256` sampel per pohon (`max_samples`), `42` (`random_state`); artefak `opensky-isolation-forest-v1`, sidik dataset `a1212e45c2bede72`; mode `tanpa label`.
+**Poin di slide:**
+- **BRONZE (Arsip Mentah):** `flight_events_raw.jsonl` (stream append-only), `opensky_states_hourly.jsonl` (snapshot per jam), `opensky_flights_indonesia.jsonl` (riwayat kedatangan & keberangkatan). Sumber replay, audit, dan input batch.
+- **SILVER (Data Tervalidasi):** `flight_states_clean` (Parquet berversi per pesawat), `dlq_events.parquet` (karantina gagal validasi), `dedup.sqlite3` (penanda event yang sudah diproses). Dipakai jalur live dan siap untuk analitik.
+- **GOLD (Siap Dikonsumsi):** `opensky_anomaly_report.json` (ringkasan batch + kandidat + alasan), `opensky_isolation_forest.pkl` (model, fitur, versi dataset), `gold marts (.parquet)` (kepadatan udara, bandara, penerbangan aktif). Dibaca API dan dashboard.
+- **Tata Kelola Bawah:** `PostgreSQL` (metadata pipeline & tabel serving), `Lineage` (input -> output tiap run tercatat), `Retensi` (snapshot disimpan maksimal `5` versi per dataset).
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Mengapa kami memilih **Isolation Forest**? Karena data penerbangan OpenSky tidak memiliki label "normal" atau "anomali", sehingga pendekatan *unsupervised* (tanpa label) berbasis kepadatan pola adalah pilihan yang paling tepat dan cepat untuk data tabular.
+> Penyimpanan SkyPulse ditata dalam arsitektur tiga lapis: Bronze, Silver, dan Gold, agar data mentah, data bersih, dan hasil analisis tidak saling bercampur.
 >
-> Cara kerjanya terdiri atas tiga langkah sederhana. Pertama, algoritma memotong data secara acak berdasarkan salah satu dari enam fitur tadi berulang kali membentuk pohon keputusan. Kedua, algoritma menghitung berapa kali potongan dibutuhkan untuk mengisolasi satu titik transisi. Logikanya: titik yang sifatnya wajar dan bergerombol membutuhkan banyak potongan untuk dipisahkan, sedangkan titik yang menyimpang jauh dari kerumunan akan langsung terisolasi dalam sedikit langkah. Ketiga, kami menerapkan ambang kontaminasi **1%**, yang berarti sekitar 1% transisi dengan jalur isolasi terpendek ditandai sebagai kandidat anomali. Pada batch terbaru dengan 24.144 transisi, angka 1% tersebut menghasilkan 242 kandidat.
+> Lapisan **Bronze** menyimpan arsip mentah apa adanya dalam format JSONL, mencakup rekaman stream `flight_events_raw.jsonl`, *snapshot* posisi per jam, serta riwayat kedatangan dan keberangkatan di Indonesia. Lapisan ini menjadi sumber *replay*, audit, dan input jalur *batch*.
 >
-> Untuk menjaga konsistensi, model dilatih dengan konfigurasi baku: **100** pohon keputusan, kontaminasi **0,01**, maksimal **256** sampel per pohon agar komputasi tetap ringan, dan *random state* **42** supaya hasilnya dapat diulang secara persis. Hasil pelatihan disimpan sebagai artefak `opensky-isolation-forest-v1` lengkap dengan sidik dataset `a1212e45c2bede72`, waktu latih, dan daftar fiturnya. Sekali lagi, keluaran model ini adalah **kandidat untuk ditinjau manusia**, bukan vonis pelanggaran penerbangan. Lalu, bagaimana sistem menjelaskan alasan di balik kandidat tersebut? Mari kita lihat di Slide 11.
+> Lapisan **Silver** berisi data yang sudah lolos validasi dan pembersihan. Catatan posisi bersih disimpan sebagai berkas Parquet berversi per pesawat di `flight_states_clean` agar pembacaan analitik cepat, event yang gagal validasi dikarantina di `dlq_events.parquet`, dan daftar event yang sudah diproses dicatat di `dedup.sqlite3` untuk mencegah pemrosesan ganda.
+>
+> Lapisan **Gold** merupakan produk siap konsumsi untuk API dan dashboard, berisi laporan anomali JSON, model terlatih `.pkl`, serta *gold marts* berbentuk Parquet untuk ringkasan kepadatan udara, bandara, dan penerbangan aktif.
+>
+> Seluruh lapisan ini ditopang tiga komponen tata kelola di bagian bawah: **PostgreSQL** untuk metadata pipeline dan tabel *serving*, pencatatan **Lineage** yang merekam hubungan input ke output pada setiap eksekusi, serta aturan **Retensi** yang membatasi penyimpanan maksimal 5 versi *snapshot* per dataset agar kapasitas disk tetap terjaga. Dari struktur data ini, kita masuk ke bagian ketiga, yaitu perancangan 6 fitur untuk model.
 
 ---
 
-### Slide 11: PENJELASAN KANDIDAT ANOMALI
+## Slide 9: 6 FITUR
 
-- **Tujuan slide:** Menerangkan metode statistik di balik alasan tiap kandidat serta temuan distribusi fitur pemicunya.
-- **Elemen kunci:** 3 langkah pasca-model (`1. Ukur simpangan tiap fitur` dari median batch dibagi IQR atau simpangan baku jika IQR nol; `2. Ambil tiga yang terjauh`; `3. Simpan angkanya` ke laporan); fitur pemicu utama: `Selisih kecepatan (54%)`, `Laju perubahan arah (43,5%)`, `Laju perubahan ketinggian (2,5%)`.
+**Poin di slide:**
+- **Syarat pemakaian state:** pesawat sama (`ICAO24` sama), keduanya *airborne* (`on_ground = false`), selang `5–600 detik`, di dalam *geofence* Indonesia, minimal `100` dan maksimal `100.000` transisi untuk melatih model. Output: satu baris berisi `6` angka + skor anomali.
+- **Tabel 6 fitur:**
+  1. `derived_speed_kmh` (`km/jam`): kecepatan dari jarak posisi dibagi selang waktu.
+  2. `reported_speed_kmh` (`km/jam`): kecepatan yang dilaporkan OpenSky.
+  3. `speed_gap_kmh` (`km/jam`): selisih mutlak keduanya.
+  4. `altitude_rate_mps` (`m/s`): laju perubahan ketinggian dari posisi.
+  5. `reported_vertical_rate_mps` (`m/s`): laju vertikal yang dilaporkan OpenSky.
+  6. `turn_rate_deg_s` (`°/detik`): laju perubahan arah (*heading*) pesawat.
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Isolation Forest hanya menghasilkan skor anomali, bukan penjelasan mengapa sebuah transisi dipilih. Oleh karena itu, setelah model memilih kandidat, SkyPulse menjalankan tiga langkah perhitungan statistik untuk menghasilkan alasan yang bisa dibaca manusia.
+> Sebelum melatih model, sepasang catatan posisi harus memenuhi lima syarat di kotak kiri: berasal dari pesawat dengan `ICAO24` yang sama, kedua titik sedang mengudara (`on_ground = false`), berjarak waktu 5 hingga 600 detik, berada di wilayah *geofence* Indonesia, serta tersedia minimal 100 dan maksimal 100.000 transisi dalam satu pelatihan agar model stabil dan tetap ringan.
 >
-> Pertama, **ukur simpangan tiap fitur**: sistem menghitung jarak nilai suatu fitur dari **median batch** (nilai tengah data di batch tersebut), lalu membaginya dengan **IQR** atau rentang wajar antarkuartil. Kami memakai median dan IQR agar patokan "wajar" tidak mudah rusak oleh angka ekstrem; jika IQR kebetulan bernilai nol, sistem beralih menggunakan simpangan baku. Kedua, dari enam fitur yang ada, sistem mengambil **tiga fitur dengan simpangan terbesar** sebagai alasan kandidat. Ketiga, label fitur, nilai aktual, median batch, dan jarak penyimpangannya ikut dicatat ke dalam laporan Gold.
+> Dari setiap transisi yang lolos, sistem mengekstrak **enam fitur** numerik di tabel kanan. Tiga fitur pertama berfokus pada kecepatan dalam km/jam: `derived_speed_kmh` menghitung kecepatan nyata dari perpindahan jarak dibagi waktu; `reported_speed_kmh` mengambil kecepatan yang dilaporkan langsung oleh pesawat; dan `speed_gap_kmh` mengukur selisih mutlak antara keduanya. Jika posisi di peta melompat tidak wajar dibanding kecepatan laporan, nilai *speed gap* ini langsung melonjak.
 >
-> Penting kami tegaskan di sini bahwa alasan tersebut adalah **petunjuk statistik berbasis sebaran batch**, bukan kontribusi bobot resmi di dalam pohon Isolation Forest.
->
-> Di sebelah kanan terlihat pola pemicu utama teratas dari **200 kandidat** yang tersimpan di laporan: **selisih kecepatan** mendominasi sebesar **54%**, diikuti **laju perubahan arah** sebesar **43,5%**, dan **laju perubahan ketinggian** hanya **2,5%**. Artinya, **97,5%** kandidat muncul karena ketidakkonsistenan antara perpindahan posisi dan kecepatan atau perubahan arah yang jauh lebih tajam dari kebiasaan armada, bukan karena pergerakan naik-turun pesawat. Setelah memahami hasil modelnya, mari kita lihat bagaimana seluruh data ini disajikan ke pengguna di dashboard.
+> Dua fitur berikutnya mengukur gerak naik-turun dalam meter per detik, yaitu `altitude_rate_mps` dari selisih ketinggian posisi dan `reported_vertical_rate_mps` dari laporan OpenSky. Fitur keenam adalah `turn_rate_deg_s` atau laju belok dalam derajat per detik untuk menangkap perubahan arah yang tajam. Setiap transisi lalu direpresentasikan sebagai enam angka ini beserta skor anomalinya di model Isolation Forest.
 
 ---
 
-### Slide 12: DASHBOARD
+## Slide 10: ISOLATION FOREST
 
-- **Tujuan slide:** Memperlihatkan antarmuka web SkyPulse yang menyatukan pantauan armada *live* dan hasil analisis *batch* Indonesia.
-- **Elemen kunci:** Tangkapan layar `20 Desember 2026` dengan `745` pesawat di cakupan Indonesia (`551 km/j` rata-rata kecepatan, `4.650 m` rata-rata ketinggian, umur data `3264s`); Peta Leaflet (canvas rendering); Flight Strip (`40 baris teratas`) & Filter (`callsign/ICAO24`, negara, kondisi, urutkan); 5 tab (`Live`, `Arsip posisi`, `Model`, `Arsitektur`, `Kualitas`); refresh otomatis `15 detik`.
+**Poin di slide:**
+- **Cara kerja 3 langkah:** `01 Pisahkan secara acak` (potong data berulang pada satu fitur), `02 Hitung panjang jalur` (titik yang terisolasi dalam sedikit langkah dianggap tidak biasa), `03 Terapkan ambang` (kontaminasi `1%`).
+- **Parameter model dan data:** `100` pohon keputusan (`n_estimators`), `1%` kontaminasi (`contamination = 0,01`), `256` maks. sampel per pohon (`max_samples`), `42` *random state*.
+- **Artefak:** `opensky-isolation-forest-v1`, sidik dataset `a1212e45c2bede72`, waktu latih dan daftar fitur ikut disimpan.
+- **Tanpa label:** Belajar dari kepadatan pola, bukan dari contoh 'anomali'; keluarannya kandidat untuk ditinjau manusia.
 
-**Naskah Narasi:**
+**Narasi:**
 
-> Slide terakhir ini menampilkan wujud penyajian utama SkyPulse, yaitu dashboard web yang memantau ruang udara Indonesia. Pada tangkapan layar bertanggal **20 Desember 2026**, terlihat sebanyak **745 pesawat** terdeteksi dalam cakupan Indonesia.
+> Kami memilih **Isolation Forest** karena data posisi OpenSky tidak memiliki label "normal" maupun "anomali", sehingga metode *unsupervised* (tanpa label) yang memisahkan pola jarang dari kerumunan data menjadi pendekatan yang paling sesuai.
 >
-> Di bagian utama terdapat **Peta Leaflet** yang merender ikon setiap pesawat secara langsung di atas *canvas* dan memutar arahnya sesuai *heading*, sehingga ratusan hingga ribuan marker tetap ringan digeser maupun diperbesar. Di sisi kiri dan kanan tersedia **Flight Strip dan Filter** untuk mencari kode *callsign* atau *ICAO24*, menyaring negara asal dan kondisi terbang, serta mengurutkan pesawat berdasarkan ketinggian atau parameter lain.
+> Cara kerjanya berlangsung dalam tiga langkah. Pertama, algoritma memotong data secara acak berdasarkan salah satu dari enam fitur berulang kali hingga membentuk hutan pohon keputusan. Kedua, sistem menghitung panjang jalur atau jumlah potongan yang dibutuhkan untuk mengisolasi satu transisi. Titik yang berada di tengah kerumunan pola wajar memerlukan banyak potongan untuk dipisahkan, sedangkan titik yang menyimpang jauh akan langsung terisolasi dalam sedikit langkah. Ketiga, kami menerapkan ambang kontaminasi **1%**, artinya sekitar 1% transisi dengan jalur isolasi terpendek ditandai sebagai kandidat anomali.
 >
-> Di bagian atas, dashboard dibagi menjadi lima tab: tab **Live** yang sedang tampil, lalu tab analisis **Arsip posisi**, **Model**, **Arsitektur**, dan **Kualitas** yang juga memuat jejak *lineage* data. Seluruh data *live* dan *batch* di antarmuka ini diperbarui secara otomatis setiap **15 detik** lewat API *read-only*.
->
-> Sebagai catatan pada tangkapan layar ini, terlihat indikator umur data `3264s` atau sekitar 54 menit karena tangkapan layar diambil saat proses *polling* lokal sedang jeda, bukan saat *stream* berjalan terus-menerus.
->
-> Dengan demikian, seluruh alur SkyPulse dari penarikan data OpenSky, pengarsipan Bronze-Silver-Gold, deteksi dan penjelasan anomali Isolation Forest, hingga penyajian di dashboard telah terhubung dalam satu platform yang dapat diaudit. Sekian presentasi dari Kelompok 4, terima kasih atas perhatian Bapak/Ibu dan teman-teman, kami persilakan jika ada pertanyaan.
+> Untuk menjamin hasil yang konsisten, pelatihan memakai parameter tetap: **100** pohon keputusan, tingkat kontaminasi **0,01**, maksimal **256** sampel per pohon agar proses tetap cepat, dan *random state* **42** supaya pelatihan dapat direproduksi ulang. Artefaknya disimpan sebagai `opensky-isolation-forest-v1` lengkap dengan sidik dataset `a1212e45c2bede72`, waktu latih, dan daftar fitur. Sesuai sifatnya yang tanpa label, keluaran model ini adalah **kandidat untuk ditinjau manusia**, bukan keputusan final. Di slide berikutnya, kita bahas bagaimana sistem menyusun alasan bagi setiap kandidat tersebut.
 
 ---
 
-## 3. Tabel Audit Lengkap & Perbaikan Konkret
+## Slide 11: PENJELASAN KANDIDAT ANOMALI
 
-| Slide | Jenis Temuan | Masalah | Perbaikan Konkret |
-|---|---|---|---|
-| **Slide 3** | Konten / Struktur Hilang | Agenda menjanjikan `05 OPERASI (Alert, mutu, roadmap)` dan `04 PENYAJIAN (API, dashboard)`, tetapi slide fisik berhenti di Slide 12 (`DASHBOARD`). Tidak ada slide untuk bagian `05 OPERASI` maupun penjelasan terperinci API. | Tambahkan 1 slide untuk **Kontrak API & Serving** (setelah atau sebelum Slide 12) dan 1 slide untuk **05 Operasi: Kualitas, Alerting, & Roadmap**, plus 1 slide penutup; atau hapus `05 OPERASI` dari agenda Slide 3 jika memang tidak akan dipaparkan. |
-| **Slide 3** | Tata Letak / Alur Baca | Alur garis dari `01 -> 02 -> 03` berbelok turun ke kanan ke `04`, lalu ke kiri ke `05`. Urutan kanan-ke-kiri di baris bawah bisa membingungkan mata pembaca. | Susun baris bawah agar tetap mengalir atau beri nomor urut dan tanda panah antar titik yang lebih jelas. |
-| **Slide 4** | Typo / Spasi | Pada kotak `BATASAN`, kalimat terakhir tertulis `tindakan.Karena belum ada` (kurang spasi setelah titik). | Ubah menjadi `tindakan. Karena belum ada`. |
-| **Slide 5** | Typo / Spasi | Label garis atas tertulis `Polling tiap 30detik` (kurang spasi), tidak konsisten dengan `30 detik` di kotak `PRODUCER`. | Ubah menjadi `Polling tiap 30 detik`. |
-| **Slide 6** | Tata Letak / Visual | Judul besar `ARSITEKTUR` bertumpuk dengan subjudul `JALUR STREAM`. | Turunkan posisi `JALUR STREAM` atau kecilkan ukuran `ARSITEKTUR` agar tidak saling menimpa. |
-| **Slide 7** | Penomoran Ganda | Di daftar `JALUR BATCH`, langkah keempat (`LATIH & NILAI MODEL`) dan kelima (`TULIS LAPORAN GOLD`) sama-sama bernomor `04`. | Ubah nomor langkah `TULIS LAPORAN GOLD` dari `04` menjadi `05`. |
-| **Slide 7 & 10** | Kejelasan Angka | Di Slide 7 muncul `24.144` transisi, `242` kandidat, dan `200` skor tertinggi; hubungan `1%` kontaminasi di Slide 10 (`1% × 24.144 ≈ 242`) tidak ditulis eksplisit sehingga audiens bisa bingung asal angka `242` dan `200`. | Tambahkan catatan singkat di Slide 7 atau Slide 10: `1% dari 24.144 = 242 kandidat; 200 skor tertinggi disimpan ke laporan`. |
-| **Slide 8** | Tata Letak / Makna | Kotak `PostgreSQL (metadata pipeline & tabel serving)` sejajar persis di bawah kolom `BRONZE`, sehingga terkesan bagian dari Bronze. | Letakkan `PostgreSQL` membentang di bawah Silver-Gold atau beri label/garis penghubung lintas lapisan agar perannya tidak keliru dibaca. |
-| **Slide 11** | Typo / Spasi | Kalimat pengantar tertulis `Tiga langkah setelah model memilih kandidat :` (ada spasi sebelum titik dua). | Hapus spasi sebelum titik dua menjadi `kandidat:`. |
-| **Slide 11** | Kejelasan Metodologi & Angka | 1) Tidak disebut bahwa persentase `54%`, `43,5%`, `2,5%` dihitung dari pemicu teratas pada `200` kandidat laporan (bukan `242`).<br>2) `Laju perubahan ketinggian (2,5%)` tidak merinci apakah itu `altitude_rate_mps`, `reported_vertical_rate_mps`, atau gabungan.<br>3) Tidak ada catatan penegas bahwa simpangan median/IQR adalah petunjuk statistik pasca-model, bukan bobot kontribusi fitur milik Isolation Forest. | Tambahkan sub-catatan singkat di bawah kotak kanan: `Dihitung dari pemicu teratas pada 200 kandidat laporan; merupakan petunjuk statistik pasca-model (bukan bobot skor Isolation Forest)` serta perjelas label fitur ketinggian yang dimaksud. |
-| **Slide 12** | Konsistensi Tangkapan Layar | Di kanan tertulis pembaruan tiap `15 detik`, namun di tangkapan layar terlihat `Diperbarui 3264s lalu` (±54 menit). | Ambil ulang tangkapan layar saat pipeline *stream* aktif agar umur data di bawah 30 detik, atau tambahkan keterangan kecil bahwa tangkapan layar diambil saat jeda pengumpulan lokal. |
+**Poin di slide:**
+- **Tiga langkah pasca-model:**
+  1. `Ukur simpangan tiap fitur`: selisih nilai fitur dari median batch, dibagi rentang wajar (`IQR`; jika nol, pakai simpangan baku).
+  2. `Ambil tiga yang terjauh`: fitur dengan simpangan terbesar disimpan sebagai alasan kandidat.
+  3. `Simpan angkanya`: label fitur, nilai, median batch, dan jarak dari rentang wajar ikut ditulis di laporan.
+- **Fitur pemicu utama yang paling sering muncul:**
+  - `SELISIH KECEPATAN (54%)`
+  - `LAJU PERUBAHAN ARAH (43,5%)`
+  - `LAJU PERUBAHAN KETINGGIAN (2,5%)`
+
+**Narasi:**
+
+> Karena Isolation Forest hanya memberikan skor tanpa menjelaskan alasannya, SkyPulse menambahkan tiga langkah perhitungan statistik setelah kandidat terpilih agar hasilnya mudah dipahami oleh peninjau.
+>
+> Pertama, sistem **mengukur simpangan setiap fitur** terhadap **median batch** (nilai tengah pada batch tersebut), lalu membaginya dengan **IQR** atau rentang wajar antarkuartil. Median dan IQR dipilih karena lebih tahan terhadap angka ekstrem; apabila IQR bernilai nol, sistem otomatis memakai simpangan baku sebagai pembagi. Kedua, sistem **mengambil tiga fitur dengan simpangan terjauh** sebagai alasan utama kandidat. Ketiga, nama fitur, nilai aktual, median batch, dan jarak penyimpangannya ikut dicatat ke laporan Gold. Perlu dicatat bahwa alasan ini adalah petunjuk statistik dari sebaran batch, bukan bobot kontribusi langsung di dalam pohon model.
+>
+> Pada kotak sebelah kanan terlihat ringkasan fitur pemicu utama yang paling sering muncul pada laporan kandidat: **selisih kecepatan** mendominasi di angka **54%**, disusul **laju perubahan arah** sebesar **43,5%**, dan **laju perubahan ketinggian** hanya **2,5%**. Artinya, sebagian besar kandidat ditandai karena posisi yang tercatat tidak sejalan dengan kecepatan laporannya atau arah pesawat berubah jauh lebih cepat dibanding kebiasaan armada di batch yang sama, bukan karena perubahan naik-turunnya pesawat. Sekarang mari kita lihat bagaimana seluruh hasil ini disajikan ke pengguna pada dashboard.
 
 ---
 
-## 4. Saran Pembagian Presenter (4 Orang, @ 3 Slide)
+## Slide 12: DASHBOARD
 
-Jika ingin dibagi rata kepada 4 anggota Kelompok 4 (masing-masing memegang 3 slide yang berurutan topiknya):
+**Poin di slide:**
+- **Tangkapan layar lokal (`20 Desember 2026`):** `745` pesawat dalam cakupan Indonesia (`551 km/j`, `4.650 m`, umur data `3264s`).
+- **Yang tampil di dashboard:**
+  - `Peta Leaflet`: ikon tiap pesawat aktif berputar sesuai arah, dirender di *canvas* agar ribuan marker tetap ringan.
+  - `Flight Strip & Filter`: cari *callsign* / `ICAO24`, saring negara dan kondisi, urutkan hasil.
+  - `Tab Analisis`: `Live`, `Arsip posisi`, `Model`, `Arsitektur`, `Kualitas` beserta *lineage*.
+  - `Refresh 15 detik`: data *live* dan *batch* dimuat ulang otomatis.
 
-| Presenter | Bagian & Slide | Kalimat Serah Terima ke Presenter Berikutnya |
-|---|---|---|
-| **1. Stefani Ayudya P** | **Slide 1 - 3** (Sampul, Identitas Tim, Agenda) | *"Untuk masuk ke latar belakang masalah, tujuan, serta gambaran arsitektur sistemnya, akan dilanjutkan oleh Trisha."* |
-| **2. Trisha Garnis W** | **Slide 4 - 6** (Konteks, Arsitektur Umum, Jalur Stream) | *"Setelah memahami jalur stream, bagaimana data arsip diolah lewat jalur batch dan ditata dalam tiga lapisan akan dijelaskan oleh Alvian."* |
-| **3. Alvian Damar B H** | **Slide 7 - 9** (Jalur Batch, Lapisan Data, 6 Fitur) | *"Keenam fitur tadi selanjutnya diproses oleh model Isolation Forest dan hasilnya disajikan di dashboard, yang akan dijelaskan oleh Talitha."* |
-| **4. Talitha Sukma M** | **Slide 10 - 12** (Isolation Forest, Penjelasan Kandidat, Dashboard & Penutup) | *(Menutup presentasi dan membuka sesi tanya jawab.)* |
+**Narasi:**
+
+> Bagian keempat adalah penyajian hasil melalui dashboard web SkyPulse yang memfokuskan tampilan pada ruang udara Indonesia. Pada tangkapan layar bertanggal **20 Desember 2026** ini, terpantau **745 pesawat** berada dalam cakupan Indonesia.
+>
+> Di area tengah terdapat **Peta Leaflet** yang merender ikon setiap pesawat menggunakan *canvas* dan memutarnya sesuai arah terbang, sehingga peta tetap ringan digeser maupun diperbesar meski menampilkan ratusan hingga ribuan pesawat sekaligus. Di sebelah kiri dan kanan tersedia **Flight Strip dan Filter** untuk mencari pesawat berdasarkan *callsign* atau `ICAO24`, menyaring menurut negara asal dan kondisi terbang, serta mengurutkan daftar pesawat.
+>
+> Di bilah atas, dashboard dibagi ke dalam lima tab, yaitu **Live** untuk pantauan terkini, serta empat tab analisis: **Arsip posisi**, **Model**, **Arsitektur**, dan **Kualitas** yang juga memperlihatkan jejak *lineage* data. Seluruh data *live* dan *batch* diperbarui otomatis oleh dashboard setiap **15 detik**. Setelah melihat sisi penyajian untuk pengguna, mari kita tutup dengan bagian kelima mengenai **Observability** dan kesiapan operasi sistem.
+
+---
+
+## Slide 13: OBSERVABILITY
+
+**Poin di slide:**
+- **3 Aturan Alert:**
+  - `BatchJobFailed` (`CRITICAL`): job batch berstatus `FAILED` > `0` dalam `10 menit`, bertahan `1 menit` -> owner `data-engineering`, rerun job dengan `--retry 2` (idempoten).
+  - `StreamLagOrFreshnessHigh` (`WARNING`): lag stream `> 120 detik` atau freshness `> 300 detik` selama `2 menit` -> owner `streaming`, cek producer dan grup konsumen, lalu replay dari Bronze.
+  - `ServiceResourceUnhealthy` (`CRITICAL`): CPU `> 90%`, memori `> 1.500 MB`, atau API mati selama `3 menit` -> owner `platform`, restart komponen, cek *healthcheck* dan batas *resource*.
+- **Metrik & Log:** Prometheus mengumpulkan metrik pipeline & API; Grafana menampilkan dashboard operasi; Alertmanager mengirim notifikasi ke *webhook receiver*. Log terstruktur (`JSON`) dan log audit dicatat terpisah; metrik tersedia di `GET /api/v1/metrics`.
+- **Backup & Restore:** Skrip backup menulis *manifest* dan *checksum* untuk `238 file` (menyimpan versi terbaru secara default). Restore sudah diuji `2` kali: *dry-run* dan restore penuh ke folder terpisah lengkap dengan laporan bukti.
+
+**Narasi:**
+
+> Pada bagian terakhir ini, kami memaparkan sisi operasi atau **Observability** agar platform tidak hanya berjalan saat demo, tetapi juga terpantau ketika terjadi gangguan.
+>
+> Di baris atas terdapat tiga aturan peringatan (*alert*) lengkap dengan penanggung jawab dan langkah penanganannya. Pertama, **BatchJobFailed** berstatus *critical*: menyala apabila ada job batch berstatus gagal dalam 10 menit dan bertahan 1 menit; tim *data-engineering* menanganinya dengan menjalankan ulang job menggunakan `--retry 2` secara idempoten (aman diulang tanpa menggandakan hasil). Kedua, **StreamLagOrFreshnessHigh** berstatus *warning*: menyala jika antrean stream tertinggal lebih dari 120 detik atau kesegaran data melewati 300 detik selama 2 menit; tim *streaming* memeriksa producer dan grup konsumen lalu melakukan *replay* dari arsip Bronze. Ketiga, **ServiceResourceUnhealthy** berstatus *critical*: menyala saat CPU di atas 90%, memori melampaui 1.500 MB, atau API mati selama 3 menit; tim *platform* merestart komponen serta mengecek *healthcheck* dan batas sumber daya.
+>
+> Di baris bawah kiri, pemantauan **Metrik dan Log** disatukan melalui **Prometheus** yang mengambil metrik dari `GET /api/v1/metrics`, **Grafana** untuk dashboard operasi, serta **Alertmanager** yang mengirim notifikasi ke *webhook receiver*, sementara log terstruktur berbentuk JSON dan log audit dicatat secara terpisah. Di sebelah kanan, prosedur **Backup dan Restore** tidak berhenti di skrip saja, melainkan sudah diuji nyata: proses backup mencatat *manifest* dan *checksum* untuk **238 file**, dan proses *restore* telah diuji dua kali melalui simulasi *dry-run* serta pemulihan penuh ke folder terpisah lengkap dengan laporan buktinya.
+>
+> Dengan demikian, seluruh ekosistem SkyPulse, mulai dari jalur stream dan batch, lapisan Bronze-Silver-Gold, model Isolation Forest beserta penjelasannya, dashboard Indonesia, hingga observabilitas dan pemulihan data sudah terintegrasi dan siap diaudit. Sekian presentasi dari Kelompok 4, terima kasih atas perhatian Bapak/Ibu dosen dan teman-teman, kami buka sesi tanya jawab.
