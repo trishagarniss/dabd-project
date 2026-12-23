@@ -73,8 +73,14 @@ Dokumen ini adalah **skrip narasi lengkap siap baca + panduan visual layar (shot
 ### Perintah untuk Dijalankan Live
 ```powershell
 docker compose config --quiet; if ($?) { "COMPOSE VALID" }
+```
+```powershell
 docker compose ps --all --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"
+```
+```powershell
 docker network ls | Select-String "dabd|backend|frontend"
+```
+```powershell
 docker volume ls | Select-String "dabd|redpanda|postgres|prometheus|grafana|alertmanager|tls"
 ```
 
