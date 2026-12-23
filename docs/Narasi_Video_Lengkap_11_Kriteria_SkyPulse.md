@@ -49,7 +49,7 @@ Dokumen ini adalah **skrip narasi lengkap siap baca + panduan visual layar (shot
    - `http://localhost:3000` — Grafana Operations Dashboard
 4. **Siapkan aplikasi:**
    - VS Code (folder `dabd-project` terbuka, font editor 14–16pt agar terbaca jelas di video).
-   - Windows PowerShell (posisikan di root `E:\Kuliah\S5\DABD\dabd-project`).
+   - Windows PowerShell (posisikan di root `c:\De\Dokumen\DABD\dabd-project`).
    - Aplikasi **Telegram** (untuk menangkap notifikasi `[FIRING]` dan `[RESOLVED]` secara live di Kriteria 7).
 
 ---
@@ -68,7 +68,7 @@ Dokumen ini adalah **skrip narasi lengkap siap baca + panduan visual layar (shot
 | 01:30–03:30 | `docker-compose.yml` + terminal PowerShell | Scroll bagian `services`, `networks`, `volumes`, `deploy.resources.limits`. Lalu jalankan `docker compose ps --all --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"` dan `docker compose config --quiet`. |
 | 03:30–05:30 | Isolasi jaringan & volume | Jalankan `docker network ls` dan `docker volume ls \| Select-String "dabd"`. Tunjukkan bind port `127.0.0.1` pada `postgres`, `redpanda`, `prometheus`, `grafana`, `api`, dan port `8443` pada `tls-proxy`. |
 | 05:30–08:30 | Penjelasan ringkas **ADR-001 s.d. ADR-005** | Buka folder `docs/adr/` dan klik satu per satu file `ADR-001.md` s.d. `ADR-005.md` sambil menyorot bagian *Keputusan*, *Alternatif*, dan *Dampak/Konsekuensi*. |
-| 08:30–10:00 | Bukti validasi deploy & uji restart cepat (F-01) | Buka `evidence/docker_compose_validate.txt` dan tunjukkan bahwa semua service `Up`, serta `fdp-api`, `fdp-postgres`, dan `fdp-redpanda` berstatus `healthy`. |
+| 08:30–10:00 | Bukti validasi deploy & uji restart cepat (F-01) | Tunjukkan hasil live `docker compose config --quiet` dan `docker compose ps --all` bahwa semua service `Up`, serta `fdp-api`, `fdp-postgres`, dan `fdp-redpanda` berstatus `healthy`. |
 
 ### Perintah untuk Dijalankan Live
 ```powershell
@@ -113,7 +113,7 @@ docker volume ls | Select-String "dabd|redpanda|postgres|prometheus|grafana|aler
 > 5. **ADR-005 (Keamanan & Observability Lokal):** Kami menerapkan RBAC 3 peran (`viewer < operator < admin`) berbasis `X-API-Key` dari `.env`, audit JSONL, serta stack Prometheus + Alertmanager + Grafana + Webhook Receiver ke Telegram. Untuk `node-exporter`, kami jadikan profile opsional karena Docker Desktop di Windows tidak mengizinkan *bind mount* root `/` dengan `rslave`."
 >
 > **[08:30 – 10:00 | Penutup Segmen 1]**
-> "Dengan validasi `docker compose config` yang sukses dan seluruh bukti topologi tersimpan di `evidence/docker_compose_validate.txt`, Kriteria 1 dan F-01 terpenuhi lengkap. Sekarang kita lanjut ke Kriteria 2: **Batch Processing**."
+> "Dengan validasi `docker compose config` yang sukses dan seluruh status container sehat di `docker compose ps`, Kriteria 1 dan F-01 terpenuhi lengkap. Sekarang kita lanjut ke Kriteria 2: **Batch Processing**."
 
 ### Output Wajib Terlihat di Layar
 - `COMPOSE VALID` dan tabel 13 container `Up` (`healthy` pada `fdp-api`, `fdp-postgres`, `fdp-redpanda`).
@@ -132,9 +132,9 @@ docker volume ls | Select-String "dabd|redpanda|postgres|prometheus|grafana|aler
 
 | Waktu | Yang Ditampilkan di Layar | Aksi / Perintah |
 |---|---|---|
-| 00:00–02:00 | Kode `src/batch/scheduler.py` | Tunjukkan alur `run_once()`, interval `FDP_BATCH_INTERVAL_SEC`, penggunaan `measure_job`, dan pemanggilan `detect_anomalies`. |
+| 00:00–02:00 | Kode `src/batch/scheduler.py` | Tunjukkan alur `run_once()`, interval `FDP_BATCH_INTERVAL_SEC`, penggunaan `measure_job`, dan pemanggilan `analyze()` dari `src.ml.detect_anomalies`. |
 | 02:00–04:00 | Eksekusi manual batch terjadwal (F-02) | Jalankan `run_once()` di container `fdp-scheduler`. Tunjukkan output `status`, `scanned_states`, `transition_count`, `anomaly_count`. |
-| 04:00–06:00 | Uji Idempotensi Rerun (F-02) | Jalankan `run_once()` kedua kali pada arsip yang sama → bandingkan angka `transition_count`, `anomaly_count`, dan `dataset_version`. |
+| 04:00–06:00 | Uji Idempotensi Rerun (F-02) | Jalankan `run_once()` kedua kali pada arsip yang sama → bandingkan angka `transition_count`, `anomaly_count`, serta cek `dataset_version` di `opensky_anomaly_report.json`. |
 | 06:00–08:30 | Kode `src/batch/transform.py` & `src/common/storage.py` (F-03, F-07) | Sorot opsi `--policy merge|replace`, `--backfill-start`, `--backfill-end`, `--retry`, serta penulisan `version=<timestamp>` dan `*.snapshot.json` dengan `sha256`. |
 | 08:30–10:30 | Metadata run + correctness unit test | Tunjukkan baris terakhir `data/lineage/lineage.jsonl`, folder `data/gold/opensky_anomaly_report.json`, dan jalankan `pytest` untuk policy & backfill. |
 
@@ -143,8 +143,9 @@ docker volume ls | Select-String "dabd|redpanda|postgres|prometheus|grafana|aler
 # 1. Jalankan batch sekali secara manual (run 1)
 docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
 
-# 2. Jalankan ulang pada data yang sama untuk bukti idempotensi (run 2)
+# 2. Jalankan ulang pada data yang sama untuk bukti idempotensi (run 2) & cek dataset_version
 docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
+(Get-Content data\gold\opensky_anomaly_report.json -Raw | ConvertFrom-Json) | Select-Object status, dataset_version, model_version, transition_count, anomaly_count
 
 # 3. Lihat snapshot JSON pada layer Gold (contoh versi & sha256)
 Get-Content data\gold\airport_dimension.snapshot.json
@@ -172,7 +173,7 @@ Get-Content evidence\backfill_policy_verification.json
 > **[02:00 – 06:00 | Demo Live run_once() & Bukti Idempotensi]**
 > "Mari kita jalankan `run_once()` secara manual langsung di dalam container `fdp-scheduler`. Fungsi ini membaca ulang arsip Bronze `data/bronze/flight_events_raw.jsonl`, memfilter posisi khusus wilayah Indonesia, menyusun transisi berurutan per pesawat (`icao24`), lalu menjalankan deteksi anomali Isolation Forest dan menulis laporan Gold ke `data/gold/opensky_anomaly_report.json`.
 >
-> Perhatikan outputnya: status `PROTOTYPE_READY`, lengkap dengan `scanned_states`, `transition_count`, `anomaly_count`, serta `dataset_version` yang berupa hash SHA-256. Sekarang, bagaimana jika batch ini dijalankan dua kali berturut-turut terhadap snapshot data yang sama? Kita jalankan lagi `run_once()`. Terlihat hasilnya **konsisten secara semantik dan tidak menghasilkan duplikasi record**—jumlah transisi dan anomali tetap stabil dan terikat pada fingerprint dataset yang sama. Inilah yang membuktikan sifat **idempotent rerun** pada batch pipeline."
+> Perhatikan output `run_once()`: status `PROTOTYPE_READY`, lengkap dengan `scanned_states`, `transition_count`, dan `anomaly_count`, serta `dataset_version` berupa fingerprint SHA-256 yang tercatat di `opensky_anomaly_report.json`. Sekarang, bagaimana jika batch ini dijalankan dua kali berturut-turut terhadap snapshot data yang sama? Kita jalankan lagi `run_once()`. Terlihat hasilnya **konsisten secara semantik dan tidak menghasilkan duplikasi record**—jumlah transisi dan anomali tetap stabil dan terikat pada `dataset_version` yang sama. Inilah yang membuktikan sifat **idempotent rerun** pada batch pipeline."
 >
 > **[06:00 – 08:30 | Transformasi Incremental, Merge/Replace, Retry, Backfill — F-03 & F-07]**
 > "Selanjutnya kita lihat lapisan transformasi terstruktur di `src/batch/transform.py`. Saat saya jalankan `--help`, terlihat CLI menyediakan kontrol operasional lengkap:
@@ -209,7 +210,7 @@ Get-Content evidence\backfill_policy_verification.json
 | 02:00–04:00 | Log live producer & consumer + cek topik Redpanda | Jalankan `docker logs --tail 8 fdp-producer`, `docker logs --tail 10 fdp-consumer`, dan `rpk topic list` di dalam `fdp-redpanda`. |
 | 04:00–06:30 | Kode `src/streaming/stream_consumer.py` (F-05) | Sorot pemisahan `event_time` vs `processing_time`, fungsi `is_late` (allowed lateness/watermark), deduplikasi SQLite (`data/state/dedup.sqlite3`), routing event invalid/late ke **DLQ** (`silver.dlq_events`), dan `_safe_commit`. |
 | 06:30–08:30 | Offset, DLQ, dan metrik lag/freshness live | Tunjukkan isi `data/state/consumer_offsets.json`, hitung baris `dedup.sqlite3` / `dlq_events.jsonl`, dan scrape metrik `fdp_stream_lag_seconds` serta `fdp_ingest_freshness_seconds` dari `fdp-consumer:9001/metrics`. |
-| 08:30–11:00 | Bukti replay idempoten & integration test | Tampilkan `evidence/replay_first_run.json` vs `evidence/replay_second_run_idempotent.json`, lalu jalankan `pytest tests/integration/test_backfill_recovery.py`. |
+| 08:30–11:00 | Bukti replay idempoten & integration test | Jalankan replay arsip Bronze (`--replay-bronze`) dua kali berturut-turut untuk melihat event terdeteksi `DUPLICATE`, lalu jalankan `pytest tests/integration/test_backfill_recovery.py`. |
 
 ### Perintah untuk Dijalankan Live
 ```powershell
@@ -226,9 +227,9 @@ Get-Content data\state\consumer_offsets.json
 # 4. Cek metrik lag, freshness, dan throughput langsung dari consumer
 docker exec fdp-consumer python -c "import urllib.request; print('\n'.join(l for l in urllib.request.urlopen('http://localhost:9001/metrics').read().decode().splitlines() if any(k in l for k in ['fdp_stream_lag','fdp_ingest_freshness','fdp_stream_events'])))"
 
-# 5. Bandingkan bukti replay pertama vs kedua (idempotensi & dedup)
-Get-Content evidence\replay_first_run.json
-Get-Content evidence\replay_second_run_idempotent.json
+# 5. Uji replay dari arsip Bronze 2x berturut-turut (idempotensi & dedup SQLite)
+docker compose exec consumer python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl --max-messages 200
+docker compose exec consumer python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl --max-messages 200
 
 # 6. Jalankan integration test replay & karantina late event
 .venv\Scripts\python.exe -m pytest -v -p no:cacheprovider tests/integration/test_backfill_recovery.py
@@ -242,7 +243,7 @@ Get-Content evidence\replay_second_run_idempotent.json
 > Setiap pesan stream dibentuk dengan kontrak event yang lengkap: `event_id` unik, `event_time` dari timestamp posisi sensor OpenSky, `ingest_time` saat data masuk platform, dan `payload_version`. Sesuai ADR-001, producer menggunakan **Redpanda** dengan konfigurasi `acks=all`, `retries=3`, dan **partition key = `icao24`** sehingga urutan posisi dari satu pesawat yang sama selalu masuk ke partisi yang sama. Sebelum publish ke topik `flight-raw-stream`, producer menulis event mentah terlebih dahulu ke `data/bronze/flight_events_raw.jsonl` agar replay tetap bisa dilakukan meski broker bermasalah."
 >
 > **[02:00 – 04:00 | Live Logs & Topik Redpanda]**
-> "Kita cek langsung log `fdp-producer` dan `fdp-consumer`. Producer aktif melakukan polling tanpa trigger manual, dan consumer terus memproses pesan masuk. Saat kita jalankan `rpk topic list` di `fdp-redpanda`, terlihat topik `flight-raw-stream` dan topik DLQ `flight-stream-dlq`. Perhatikan log consumer juga bersih—tidak ada error **`CommitFailedError`** yang biasanya muncul pada Kafka consumer ketika terjadi rebalance saat idle."
+> "Kita cek langsung log `fdp-producer` dan `fdp-consumer`. Producer aktif melakukan polling tanpa trigger manual, dan consumer terus memproses pesan masuk. Saat kita jalankan `rpk topic list` di `fdp-redpanda`, terlihat topik aktif `flight-raw-stream` (sementara event gagal/terlambat langsung dikarantina secara persisten ke `data/silver/dlq_events.jsonl` dan `dlq_events.parquet`). Perhatikan log consumer juga bersih—tidak ada error **`CommitFailedError`** yang biasanya muncul pada Kafka consumer ketika terjadi rebalance saat idle."
 >
 > **[04:00 – 06:30 | Event-Time, Lateness, Dedup, DLQ, Safe Commit — F-05]**
 > "Mengapa consumer kita tahan terhadap rebalance dan data kotor? Di `src/streaming/stream_consumer.py` ada empat mekanisme penting:
@@ -257,14 +258,14 @@ Get-Content evidence\replay_second_run_idempotent.json
 > Selanjutnya kita cek metrik stream langsung dari endpoint Prometheus internal consumer. Terlihat `fdp_stream_lag_seconds` dan `fdp_ingest_freshness_seconds`. Satu perbaikan penting di sistem kami adalah nilai *freshness* selalu diperbarui di setiap iterasi polling—bahkan ketika tidak ada pesan baru masuk. Artinya, jika producer tiba-tiba berhenti, nilai `fdp_ingest_freshness_seconds` akan langsung naik secara akurat dan memicu alert `StreamLagOrFreshnessHigh`."
 >
 > **[08:30 – 11:00 | Bukti Replay Idempoten & Integration Test]**
-> "Untuk membuktikan replay dan fault recovery, mari kita bandingkan `evidence/replay_first_run.json` dan `evidence/replay_second_run_idempotent.json`. Pada replay pertama, seluruh event valid masuk dan event invalid/late terkarantina. Pada replay kedua terhadap input yang sama, **semua event terdeteksi sebagai duplikat** sehingga jumlah output valid tetap identik. Terakhir, kita jalankan `pytest tests/integration/test_backfill_recovery.py`—seluruh test integrasi untuk replay, deduplikasi, dan karantina *late event* lulus."
+> "Untuk membuktikan replay dan fault recovery tanpa bergantung pada broker, mari kita jalankan `stream_consumer --replay-bronze` dua kali berturut-turut terhadap 200 pesan pertama di arsip Bronze. Karena `event_id` sudah tercatat di `dedup.sqlite3`, **seluruh event yang sudah pernah diproses langsung terdeteksi sebagai `DUPLICATE`** sehingga tidak ada duplikasi data di Silver maupun Gold. Terakhir, kita jalankan `pytest tests/integration/test_backfill_recovery.py`—keempat test integrasi untuk replay Bronze→Silver/Gold, replay kedua idempoten, pencatatan lineage replay, dan karantina *late event* semuanya lulus."
 
 ### Output Wajib Terlihat di Layar
 - Log aktif `fdp-producer` dan `fdp-consumer` (tanpa `CommitFailedError`).
-- Daftar topik Redpanda (`flight-raw-stream`, `flight-stream-dlq`).
+- Daftar topik Redpanda (`flight-raw-stream`).
 - Isi `consumer_offsets.json`, nilai `fdp_stream_lag_seconds` & `fdp_ingest_freshness_seconds`.
-- Perbandingan `replay_first_run.json` vs `replay_second_run_idempotent.json`.
-- Output `pytest` integration test `PASSED`.
+- Hasil eksekusi `--replay-bronze` yang menunjukkan deduplikasi (`DUPLICATE`).
+- Output `pytest` integration test (4 test `PASSED`).
 
 ---
 
@@ -278,7 +279,7 @@ Get-Content evidence\replay_second_run_idempotent.json
 
 | Waktu | Yang Ditampilkan di Layar | Aksi / Perintah |
 |---|---|---|
-| 00:00–02:30 | Kode `src/ml/detect_anomalies.py` | Sorot 6 fitur kinematika transisi pesawat, **chronological temporal 80/20 split tanpa leakage**, `code_version`, `dataset_version` (SHA-256), `model_version` (`opensky-iforest-v1`), **3 eksperimen** pada hold-out test set yang sama (`8.266` sampel), serta pembanding **baseline robust z-score (median/IQR)**. |
+| 00:00–02:30 | Kode `src/ml/detect_anomalies.py` | Sorot 6 fitur kinematika transisi pesawat, **chronological temporal 80/20 split tanpa leakage**, `code_version`, `dataset_version` (SHA-256), `model_version` (`opensky-iforest-v2`), **3 eksperimen** pada hold-out test set yang sama (`8.266` sampel), serta pembanding **baseline robust z-score (median/IQR)** (`robust-zscore-iqr-v1`). |
 | 02:30–05:00 | Metadata model, 3 eksperimen, & drift | Jalankan skrip PowerShell untuk mencetak ringkasan `opensky_anomaly_report.json` (`split`, `code_version`, `model_comparison`, `score_distribution`), `evidence/ml_experiments_comparison.json`, dan tunjukkan `data/gold/ml_experiments.jsonl` serta `data/gold/opensky_isolation_forest.pkl`. |
 | 05:00–08:30 | Demo **Online Inference** & `/api/v1/ml/experiments` (F-12) | Buka `http://localhost:8000/docs` → panggil **`GET /api/v1/ml/experiments`** (viewer), lalu **`POST /api/v1/ml/anomaly-inference`** dengan `X-API-Key` **`operator`**. Uji 1 payload valid (Indonesia) — sorot `code_version`, `model_version`, `dataset_version` — lalu uji 1 payload **invalid** (luar Indonesia). |
 | 08:30–10:30 | Uji keterkaitan prediksi & monitoring ML | Tunjukkan `GET /api/v1/ml/anomalies` di Swagger, metrik ML di `GET /api/v1/metrics`, dan jelaskan kejujuran ilmiah (tanpa label insiden → precision/recall belum diklaim). |
@@ -306,12 +307,12 @@ $r.score_distribution | Format-List
 # 2. Tampilkan perbandingan 3 eksperimen pada hold-out test set yang sama (8.266 sampel)
 Get-Content evidence\ml_experiments_comparison.json
 
-# 3. Pastikan artefak model & log eksperimen tersimpan
-Get-Item data\gold\opensky_isolation_forest.pkl, data\gold\ml_experiments.jsonl | Select-Object Name, Length, LastWriteTime
+# 3. Pastikan artefak model (selected + candidate B) & log eksperimen tersimpan
+Get-Item data\gold\opensky_isolation_forest.pkl, data\gold\opensky_isolation_forest_cand_b.pkl, data\gold\ml_experiments.jsonl | Select-Object Name, Length, LastWriteTime
 
 # 4. Uji endpoint eksperimen & cek metrik monitoring ML
 $k = (Select-String -Path .env -Pattern '^FDP_API_KEY_VIEWER=(.*)').Matches.Groups[1].Value
-curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/ml/experiments | ConvertFrom-Json | Select-Object count
+curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/ml/experiments | ConvertFrom-Json | Select-Object count, @{n='selected_model';e={$_.latest_comparison.selected_model_version}}
 curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/metrics | Select-String "anomaly|ml_|drift"
 ```
 
@@ -331,13 +332,13 @@ curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/metrics | Select-Str
 }
 ```
 
-**Payload Invalid (di luar geofence Indonesia, mis. Eropa)**:
+**Payload Invalid (di luar poligon geofence Indonesia, mis. Singapura — memicu `422 Koordinat berada di luar cakupan Indonesia`)**:
 ```json
 {
   "icao24": "4b1812",
   "callsign": "SWR123",
-  "latitude": 47.4582,
-  "longitude": 8.5555,
+  "latitude": 1.3521,
+  "longitude": 103.8198,
   "derived_speed_kmh": 800,
   "reported_speed_kmh": 800,
   "speed_gap_kmh": 0,
@@ -362,9 +363,9 @@ curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/metrics | Select-Str
 > **[05:00 – 08:30 | Demo Online Inference Valid & Invalid — F-12]**
 > "Sekarang kita buktikan **F-12: Integrasi Inference ML** langsung di API serving. Saya buka Swagger UI di `http://localhost:8000/docs`, masuk ke endpoint **`POST /api/v1/ml/anomaly-inference`**, dan melakukan otorisasi memakai `X-API-Key` milik peran **`operator`** (karena peran `viewer` tidak diizinkan melakukan inferensi).
 >
-> Pertama, saya kirim payload transisi **valid** di wilayah udara Indonesia. Hasilnya berstatus `200 OK`, mengembalikan `status`, skor keputusan Isolation Forest, apakah transisi tersebut dianggap anomali secara statistik, serta metadata keterlacakan lengkap: `icao24`, `model_version`, **`code_version`**, `dataset_version`, dan timestamp `predicted_at`.
+> Pertama, saya kirim payload transisi **valid** di wilayah udara Indonesia. Hasilnya berstatus `200 OK`, mengembalikan `status`, `decision_score` Isolation Forest, flag `anomaly`, serta metadata keterlacakan lengkap: `icao24`, `model_version` (`opensky-iforest-v2`), **`code_version`**, `dataset_version`, `model_trained_at`, dan timestamp `inferred_at`.
 >
-> Kedua, saya uji **input invalid**: saya ubah koordinatnya ke luar Indonesia (misalnya latitude `47.4582`, longitude `8.5555` di Eropa). Server langsung **menolak request** dengan pesan error validasi cakupan wilayah. Ini membuktikan *input guard* di endpoint inferensi bekerja."
+> Kedua, saya uji **input invalid**: saya masukkan koordinat di luar poligon Indonesia walaupun masih berada di sekitar Asia Tenggara (misalnya Singapura: latitude `1.3521`, longitude `103.8198`). Server langsung **menolak request dengan `422 Unprocessable Entity`** dan pesan `"Koordinat berada di luar cakupan Indonesia"` (begitu pula koordinat jauh seperti Eropa langsung ditolak validasi skema). Ini membuktikan *geofence & input guard* di endpoint inferensi bekerja berlapis."
 >
 > **[08:30 – 10:30 | Monitoring ML & Batas Interpretasi Jujur]**
 > "Selain inferensi satu transisi, seluruh hasil batch dapat dibaca lewat `GET /api/v1/ml/anomalies`, dan metrik ML diekspos ke Prometheus. Satu catatan kejujuran yang penting sesuai ADR-004: karena dataset OpenSky belum memiliki label insiden yang tervalidasi, kami **tidak mengklaim** nilai *precision*, *recall*, atau *F1*. Seluruh keluaran model ini diposisikan sebagai **kandidat statistik** untuk membantu operator melakukan peninjauan data—bukan sebagai penentu keselamatan penerbangan."
@@ -387,8 +388,8 @@ curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/metrics | Select-Str
 | Waktu | Yang Ditampilkan di Layar | Aksi / Perintah |
 |---|---|---|
 | 00:00–02:00 | Kontrak SQL & API Serving (F-10) | Buka `config/serving_queries.sql` (tunjukkan 10 query) dan `http://localhost:8000/docs` (tunjukkan **18 endpoint** termasuk `/api/v1/ml/experiments`, lalu uji `GET /api/v1/flights/by-date` & `date-range` dengan input tanggal invalid → **`400 Bad Request`**). |
-| 02:00–05:00 | Walkthrough Dashboard React (`http://localhost:5173`) | Tunjukkan 4 KPI utama, indikator *freshness*, peta Leaflet live ADS-B wilayah Indonesia (ikon pesawat berputar mengikuti `true_track_deg`), filter, dan **tab insight ML** yang menampilkan kandidat anomali + fitur paling menyimpang dari median. |
-| 05:00–07:30 | **Rekonsiliasi live** Dashboard vs API Serving vs Gold | Jalankan perintah PowerShell untuk memanggil `GET /api/v1/ml/overview` dan `GET /api/v1/flights/active`, lalu sandingkan angkanya langsung dengan angka di dashboard. Tunjukkan juga `evidence/reconciliation.json`. |
+| 02:00–05:00 | Walkthrough Dashboard React (`http://localhost:5173`) | Tunjukkan 5 tab (`Live`, `Arsip posisi`, `Model`, `Arsitektur`, `Kualitas`): peta Leaflet canvas live ADS-B Indonesia (ikon pesawat berputar mengikuti `true_track_deg`), panel `Flight strip` & detail jejak pesawat, panel `Filter` & `Telemetri Live` (*freshness*), serta tab **`Model`** (4 kartu KPI + tabel kandidat anomali dengan kolom `Kenapa ditandai` & ekspor CSV). |
+| 05:00–07:30 | **Rekonsiliasi live** Dashboard vs API Serving vs Gold | Jalankan perintah PowerShell untuk memanggil `GET /api/v1/ml/overview` dan `GET /api/v1/flights/active`, lalu sandingkan angkanya langsung dengan angka di dashboard. Uji juga endpoint rekonsiliasi `GET /api/v1/flights/date-range` pada 2 rentang tanggal berbeda (+ tunjukkan `Q10` di `config/serving_queries.sql`). |
 | 07:30–08:30 | Penjelasan keterbacaan & refresh otomatis | Tunjukkan tombol/interval refresh 15 detik dan disclaimer cakupan Indonesia pada UI. |
 
 ### Perintah untuk Dijalankan Live
@@ -402,8 +403,9 @@ curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/ml/overview | Conver
 # 2. Uji error handling input tanggal invalid di API (F-10)
 curl.exe -i -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?start=bukan-tanggal&end=2026-12-20" | Select-Object -First 15
 
-# 3. Lihat bukti rekonsiliasi 2 rentang tanggal (F-13)
-Get-Content evidence\reconciliation.json
+# 3. Rekonsiliasi live 2 rentang tanggal berbeda via endpoint date-range (F-13)
+curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?start=2026-12-01&end=2026-12-15" | ConvertFrom-Json | Select-Object start, end, count, movements
+curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?start=2026-12-16&end=2026-12-23" | ConvertFrom-Json | Select-Object start, end, count, movements
 ```
 
 ### Narasi Lengkap Siap Baca
@@ -416,20 +418,20 @@ Get-Content evidence\reconciliation.json
 > **[02:00 – 05:00 | Walkthrough Dashboard React — F-13]**
 > "Sekarang kita buka dashboard **SkyPulse** di `http://localhost:5173`. Dashboard ini dibangun dengan React, Tailwind CSS, dan Leaflet, serta menarik data **secara dinamis** dari FastAPI dengan interval *auto-refresh* setiap 15 detik—artinya jika data di layer serving berubah, angka di layar ikut berubah.
 >
-> Di halaman utama, ada empat hal yang dirancang untuk menjawab kebutuhan operasional:
-> 1. **Kartu KPI utama:** menampilkan jumlah pesawat aktif di Indonesia, jumlah transisi batch, jumlah kandidat anomali, serta indikator kesegaran data (*freshness*).
-> 2. **Filter interaktif:** pengguna dapat memfilter tampilan berdasarkan status/dimensi dan pencarian pesawat.
-> 3. **Peta Live ADS-B Indonesia:** menampilkan posisi pesawat aktif yang dirotasi mengikuti arah terbang sebenarnya (`true_track_deg`), dirender menggunakan mode *canvas* agar tetap ringan walau menangani ribuan titik pesawat.
-> 4. **Tab Insight ML:** menampilkan daftar kandidat anomali dari batch Isolation Forest terbaru lengkap dengan skor dan fitur kinematika mana yang paling menyimpang dibanding median batch."
+> Di dashboard ini terdapat lima tab terintegrasi (`Live`, `Arsip posisi`, `Model`, `Arsitektur`, dan `Kualitas`) yang dirancang menjawab kebutuhan operasional:
+> 1. **Tab `Live` & Peta ADS-B Indonesia:** menampilkan posisi pesawat aktif yang dirotasi mengikuti arah terbang sebenarnya (`true_track_deg`), dirender menggunakan mode *canvas* (`FleetLayer`) agar tetap mulus menangani ratusan hingga ribuan titik, lengkap dengan `Flight strip`, detail bandara terdekat & garis jejak rute (`/tracks/all`), serta bar `Telemetri Live` (*freshness* / umur data).
+> 2. **Filter interaktif:** pengguna dapat mencari *callsign*/`icao24`/negara dengan saran otomatis, memfilter negara asal, kondisi terbang (di udara vs di darat), dan mengurutkan berdasarkan ketinggian atau kecepatan.
+> 3. **Tab `Model` (4 Kartu KPI & Insight ML):** menampilkan 4 KPI utama (`Pesawat live`, `Transisi batch`, `Pola ditandai`, dan status `Batch`), parameter model Isolation Forest, serta tabel kandidat anomali lengkap dengan kolom **`Kenapa ditandai`** (fitur kinematika paling menyimpang dibanding median batch dalam satuan IQR) dan fitur ekspor CSV.
+> 4. **Tab `Kualitas` & `Arsip posisi`:** menampilkan tren *pass ratio* quality gate, detail lineage run terakhir, metrik resource API, serta kelengkapan snapshot per jam."
 >
 > **[05:00 – 08:30 | Rekonsiliasi Live dengan API & Serving Mart]**
-> "Untuk membuktikan dashboard bukan angka statis atau *hardcoded*, mari kita lakukan **rekonsiliasi langsung**. Saya panggil endpoint `GET /api/v1/ml/overview` dari terminal. Perhatikan nilai `live_count`, `transitions`, `anomalies`, dan `model_version` yang dikembalikan API—nilainya **sama persis** dengan yang sedang tampil di kartu KPI dashboard di browser. Kami juga menyimpan bukti rekonsiliasi konsistensi SQL untuk dua rentang tanggal berbeda di `evidence/reconciliation.json`."
+> "Untuk membuktikan dashboard bukan angka statis atau *hardcoded*, mari kita lakukan **rekonsiliasi langsung**. Saya panggil endpoint `GET /api/v1/ml/overview` dari terminal. Perhatikan nilai `live_count`, `transitions`, `anomalies`, dan `model_version` yang dikembalikan API—nilainya **sama persis** dengan yang sedang tampil di header dan kartu KPI tab `Model` di browser. Selain itu, kami memanggil endpoint rekonsiliasi `GET /api/v1/flights/date-range` pada dua rentang tanggal berbeda (selaras dengan query `Q10` di `config/serving_queries.sql`) untuk memverifikasi konsistensi agregasi pergerakan penerbangan."
 
 ### Output Wajib Terlihat di Layar
-- `http://localhost:8000/docs` + uji error input tanggal invalid.
-- Dashboard `http://localhost:5173` (KPI, freshness, filter, peta pesawat Indonesia, tab ML insight).
+- `http://localhost:8000/docs` + uji error input tanggal invalid (`400 Bad Request`).
+- Dashboard `http://localhost:5173` (chip live & freshness, filter, peta pesawat Indonesia, tab `Model` dengan 4 KPI & alasan fitur anomali, tab `Kualitas`).
 - Output PowerShell `/api/v1/ml/overview` cocok dengan angka di layar dashboard.
-- Isi `evidence/reconciliation.json`.
+- Output rekonsiliasi 2 rentang tanggal dari `/api/v1/flights/date-range`.
 
 ---
 
@@ -508,8 +510,8 @@ curl.exe -s "http://localhost:9001/alerts/history?limit=5"
 # 2. Lihat bukti timeline end-to-end ketiga alert (trigger -> delivery -> resolved)
 Get-Content evidence\alerts\alert_timeline.json
 
-# 3. Lihat bukti delivery Telegram di alert_history.jsonl
-Get-Content evidence\alerts\alert_history.jsonl -Tail 5
+# 3. Lihat bukti delivery Telegram ("telegram": "delivered") di alert_history.jsonl
+Get-Content evidence\alerts\alert_history.jsonl -Tail 8
 
 # (Opsional - Demo Live Asli ServiceResourceUnhealthy; boleh timelapse 3-4 menit saat edit)
 # docker compose stop api
@@ -693,8 +695,8 @@ Get-Content data\lineage\lineage.jsonl -Tail 3
 | Waktu | Yang Ditampilkan di Layar | Aksi / Perintah |
 |---|---|---|
 | 00:00–02:30 | Runbook, Deployment Guide & Evidence Index | Buka `docs/EVIDENCE_INDEX.md` (peta F-01 s.d. F-20 ke file bukti), `docs/RUNBOOK.md`, `README.md`, dan `requirements.txt`. |
-| 02:30–05:00 | **Automated Tests & Coverage** (F-18) | Jalankan `pytest --cov=src --cov-report=term` secara live. Tunjukkan jumlah tes yang lulus dan coverage > 40% (target rubrik minimal 40%). Tunjukkan juga `evidence/coverage_html/index.html`. |
-| 05:00–08:00 | **Backup, Restore & Checksum Verification** (F-17) | Tunjukkan `scripts/backup.py`, `scripts/restore.py`, `evidence/backup_manifest_latest.json`, dan **`evidence/restore_full_run.json`** (`238 checked, 238 restored, 0 mismatches`). Tunjukkan juga folder workspace kedua `e:\Kuliah\S5\DABD\restore_test` hasil restore nyata. |
+| 02:30–05:00 | **Automated Tests & Coverage** (F-18) | Jalankan `pytest --cov=src --cov-report=term` secara live. Tunjukkan 38 tes lulus dan coverage 66% (> 40% target rubrik), serta arsip `evidence/test_output.txt`. |
+| 05:00–08:00 | **Backup, Restore & Checksum Verification** (F-17) | Tunjukkan `scripts/backup.py` & `scripts/restore.py`, jalankan backup + restore ke folder terpisah `c:\De\Dokumen\DABD\restore_test`, dan tunjukkan `evidence/restore_report.json` (`mismatches: []`). |
 | 08:00–10:30 | **Profiling Before/After Tuning & Analisis Trade-off** (F-19) | Buka `docs/PROFILING.md`, `evidence/profiling/benchmark_chart.png`, `evidence/profiling/configuration_diff.diff`, dan `evidence/profiling/summary.json` (23 Des 2026: geofence **4,06× lebih cepat**, serving p95 **2,30× lebih cepat**, inference p50/p95 `18,09`/`25,84 ms`, freshness `p50=8,84s`/`p95=265,38s`). |
 
 ### Perintah untuk Dijalankan Live
@@ -702,9 +704,10 @@ Get-Content data\lineage\lineage.jsonl -Tail 3
 # 1. Jalankan seluruh unit & integration test beserta coverage (F-18)
 .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --cov=src --cov-report=term
 
-# 2. Tampilkan bukti backup & restore full run (F-17)
-Get-Content evidence\restore_full_run.json
-Get-ChildItem E:\Kuliah\S5\DABD\restore_test | Select-Object Name
+# 2. Jalankan backup ber-manifest SHA-256 & restore ke folder terpisah (F-17)
+$b = .venv\Scripts\python.exe -m scripts.backup --keep 1 | ConvertFrom-Json; $b
+.venv\Scripts\python.exe -m scripts.restore --manifest "$($b.backup)\manifest.json" --target c:\De\Dokumen\DABD\restore_test
+Get-ChildItem c:\De\Dokumen\DABD\restore_test | Select-Object Name
 
 # 3. Tampilkan ringkasan profiling & trade-off (F-19)
 Get-Content evidence\profiling\summary.json
@@ -723,12 +726,12 @@ git log --oneline -n 10
 > - `docs/DEMO_SCRIPT.md` dan `docs/SECURITY.md`."
 >
 > **[02:30 – 05:00 | Automated Tests & Coverage — F-18]**
-> "Untuk membuktikan kualitas dan *reproducibility* kode (**F-18**), mari kita jalankan seluruh suite pengujian otomatis dengan `pytest` dan pengukuran coverage. Terlihat seluruh **38 unit & integration test** berjalan dengan status **`PASSED`** dan nilai *total coverage* mencapai **66%**—jauh di atas ambang minimal **40%** yang diminta spesifikasi (termasuk tes baru untuk backfill Bronze, temporal split ML, vectorized geofence, dan invalid date `400`). Arsip hasil uji tersimpan di `evidence/test_output.txt` dan laporan visualnya di `evidence/coverage_html/index.html`."
+> "Untuk membuktikan kualitas dan *reproducibility* kode (**F-18**), mari kita jalankan seluruh suite pengujian otomatis dengan `pytest` dan pengukuran coverage. Terlihat seluruh **38 unit & integration test** berjalan dengan status **`PASSED`** dan nilai *total coverage* mencapai **66%**—jauh di atas ambang minimal **40%** yang diminta spesifikasi (termasuk tes untuk backfill Bronze, temporal split ML, vectorized geofence, dan invalid date `400`). Arsip hasil uji tersimpan di `evidence/test_output.txt`."
 >
 > **[05:00 – 08:00 | Backup, Restore & Checksum Verification — F-17]**
-> "Berikutnya adalah **F-17: Recovery, backup, dan restore**. Kami mengimplementasikan `scripts/backup.py` (dengan fitur *auto-prune* agar disk tidak membengkak) dan `scripts/restore.py` yang memverifikasi integritas file menggunakan checksum SHA-256 berdasarkan `manifest.json`.
+> "Berikutnya adalah **F-17: Recovery, backup, dan restore**. Kami mengimplementasikan `scripts/backup.py` (dengan fitur *auto-prune* `--keep 1` dan penulisan `evidence/backup_manifest_latest.json`) serta `scripts/restore.py` yang memverifikasi integritas setiap file menggunakan checksum SHA-256 berdasarkan `manifest.json`.
 >
-> Mari kita lihat hasil restore nyata di `evidence/restore_full_run.json`: status **`SUCCESS`**, **`checked: 238`**, **`restored: 238`**, dan **`mismatches: []`**—nol ketidaksesuaian checksum! Hasil restore-nya pun benar-benar ada dan terpisah di folder `E:\Kuliah\S5\DABD\restore_test`, lengkap dengan struktur `config`, `data` (bronze/silver/gold/lineage/state), `evidence`, dan artefak model."
+> Saat kita jalankan backup lalu me-restore ke direktori terpisah `c:\De\Dokumen\DABD\restore_test`, `scripts/restore.py` menulis laporan ke `evidence/restore_report.json` dengan status **`SUCCESS`** dan **`mismatches: []`**—nol ketidaksesuaian checksum, lengkap dengan struktur `config`, `data` (bronze/silver/gold/lineage/state), `evidence`, dan artefak model."
 >
 > **[08:00 – 10:30 | Profiling Before/After Tuning & Trade-off — F-19]**
 > "Terakhir di segmen ini, kita bahas **F-19: Profiling dan trade-off**. Buka `docs/PROFILING.md`, grafik `evidence/profiling/benchmark_chart.png`, dan `evidence/profiling/configuration_diff.diff`. Pengukuran terbaru tanggal **23 Desember 2026** menggunakan `scripts/profile_pipeline.py` dengan metode konsisten: **3 warm-up runs**, **30 sampel**, **`seed=42`**, pada input yang identik:
@@ -741,8 +744,8 @@ git log --oneline -n 10
 
 ### Output Wajib Terlihat di Layar
 - `docs/EVIDENCE_INDEX.md` dan `git log --oneline -n 10`.
-- Hasil `pytest --cov=src` live (`PASSED` dan coverage > 40%).
-- `evidence/restore_full_run.json` (`238/238`, `mismatches: []`) + isi folder `restore_test`.
+- Hasil `pytest --cov=src` live (`38 passed`, coverage `66%` > 40%) & `evidence/test_output.txt`.
+- Output `scripts.backup` & `scripts.restore` (`status: SUCCESS`, `mismatches: []`) + isi folder `c:\De\Dokumen\DABD\restore_test`.
 - `evidence/profiling/summary.json` & `docs/PROFILING.md`.
 
 ---
@@ -759,7 +762,7 @@ git log --oneline -n 10
 |---|---|---|
 | 00:00–02:30 | Walkthrough end-to-end **1 pesawat yang sama** | Ambil 1 `icao24` aktif dari `GET /api/v1/flights/active` → tunjukkan keberadaannya di: (1) Bronze `flight_events_raw.jsonl`, (2) Live Map Dashboard `http://localhost:5173`, (3) laporan ML Gold (bila termasuk) atau uji inferensi `/api/v1/ml/anomaly-inference`. |
 | 02:30–04:30 | Overview integrasi seluruh teknologi | Transisi cepat 4 tab: Dashboard (`:5173`) → API Docs (`:8000/docs`) → Grafana (`:3000`) → Alertmanager/Prometheus (`:9090/alerts`). Pastikan tidak ada alert yang masih `firing` setelah demo. |
-| 04:30–06:30 | Ringkasan bukti laporan & kontribusi tim (F-20) | Tampilkan `Template_Laporan_DABD.docx`, `docs/PresentasiFinal_SkyPulse_DABD.pdf`, dan `docs/EVIDENCE_INDEX.md`. |
+| 04:30–06:30 | Ringkasan bukti laporan & kontribusi tim (F-20) | Tampilkan `Template_Laporan_DABD.docx`, `docs/Narasi_Presentasi_SkyPulse_DABD.md`, dan `docs/EVIDENCE_INDEX.md`. |
 | 06:30–07:30 | Penutup & kesimpulan | Tampilkan `README.md` / slide penutup. |
 
 ### Perintah untuk Dijalankan Live
@@ -770,7 +773,7 @@ docker compose ps --all --format "table {{.Name}}\t{{.Status}}"
 
 # 2. Ambil 1 contoh pesawat aktif di Indonesia & lacak jejaknya di Bronze
 $k = (Select-String -Path .env -Pattern '^FDP_API_KEY_VIEWER=(.*)').Matches.Groups[1].Value
-$sample = (curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/active?limit=1" | ConvertFrom-Json).items[0]
+$sample = (curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/active?limit=1" | ConvertFrom-Json).data[0]
 Write-Host "Melacak icao24=$($sample.icao24) callsign=$($sample.callsign)"
 Select-String -Path data\bronze\flight_events_raw.jsonl -Pattern $sample.icao24 | Select-Object -Last 2
 
@@ -796,7 +799,7 @@ curl.exe -s http://localhost:9090/api/v1/alerts | ConvertFrom-Json | Select-Obje
 > Seperti terlihat pada `docker compose ps` dan endpoint alert Prometheus, pasca-demo seluruh layanan kembali aktif dan tidak ada alert yang tertinggal dalam status `firing`."
 >
 > **[04:30 – 07:30 | Kelengkapan Artefak & Penutup — F-20]**
-> "Seluruh dokumentasi pendukung—mulai dari laporan proyek (`Template_Laporan_DABD.docx`), slide presentasi (`docs/PresentasiFinal_SkyPulse_DABD.pdf`), lima ADR, runbook, keamanan, indeks bukti F-01 sampai F-20, hingga hasil pengujian terbaru (38 passed, coverage 66%), profiling before/after tuning, dan backup—sudah tersimpan lengkap di repository.
+> "Seluruh dokumentasi pendukung—mulai dari laporan proyek (`Template_Laporan_DABD.docx`), narasi presentasi (`docs/Narasi_Presentasi_SkyPulse_DABD.md`), lima ADR, runbook, keamanan, indeks bukti F-01 sampai F-20, hingga hasil pengujian terbaru (38 passed, coverage 66%), profiling before/after tuning, dan skrip backup/restore—sudah tersimpan lengkap di repository.
 >
 > Terima kasih sudah menyimak demonstrasi lengkap platform data **SkyPulse**. Semua batasan dan risiko kami nyatakan secara jujur dan terdokumentasi agar proyek ini tidak hanya berjalan saat demo, tetapi juga dapat direproduksi dan dievaluasi secara objektif. Wassalamualaikum warahmatullahi wabarakatuh."
 
