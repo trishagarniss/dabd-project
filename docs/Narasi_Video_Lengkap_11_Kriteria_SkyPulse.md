@@ -145,27 +145,39 @@ docker volume ls | Select-String "dabd|redpanda|postgres|prometheus|grafana|aler
 | 08:30–10:30 | Metadata run + correctness unit test | Tunjukkan baris terakhir `data/lineage/lineage.jsonl`, folder `data/gold/opensky_anomaly_report.json`, dan jalankan `pytest` untuk policy & backfill. |
 
 ### Perintah untuk Dijalankan Live
-```powershell
-# 1. Jalankan batch sekali secara manual (run 1)
-docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
 
-# 2. Jalankan ulang pada data yang sama untuk bukti idempotensi (run 2) & cek dataset_version
+1. Jalankan batch sekali secara manual (run 1)
+```powershell
+docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
+```
+2. Jalankan ulang pada data yang sama untuk bukti idempotensi (run 2) & cek dataset_version
+```powershell
 docker compose exec scheduler python -c "from src.batch.scheduler import run_once; print(run_once())"
 (Get-Content data\gold\opensky_anomaly_report.json -Raw | ConvertFrom-Json) | Select-Object status, dataset_version, model_version, transition_count, anomaly_count
+```
 
-# 3. Lihat snapshot JSON pada layer Gold (contoh versi & sha256)
+3. Lihat snapshot JSON pada layer Gold (contoh versi & sha256)
+```powershell
 Get-Content data\gold\airport_dimension.snapshot.json
+```
 
-# 4. Lihat metadata run & lineage terbaru
+4. Lihat metadata run & lineage terbaru
+```powershell
 Get-Content data\lineage\lineage.jsonl -Tail 2
+```
 
-# 5. Jalankan correctness test policy merge/replace & backfill idempoten dari Bronze
+5. Jalankan correctness test policy merge/replace & backfill idempoten dari Bronze
+```powershell
 .venv\Scripts\python.exe -m pytest -v -p no:cacheprovider tests/unit/test_improvements.py -k "policy or backfill"
+```
 
-# 6. Tampilkan bukti verifikasi backfill & policy terbaru
+6. Tampilkan bukti verifikasi backfill & policy terbaru
+```powershell
 Get-Content evidence\backfill_policy_verification.json
+```
 
-# 7. Tunjukkan argumen CLI transform.py (retry, policy, backfill)
+7. Tunjukkan argumen CLI transform.py (retry, policy, backfill)
+```powershell
 .venv\Scripts\python.exe -m src.batch.transform --help
 ```
 
@@ -219,25 +231,40 @@ Get-Content evidence\backfill_policy_verification.json
 | 08:30–11:00 | Bukti replay idempoten & integration test | Jalankan replay arsip Bronze (`--replay-bronze`) dua kali berturut-turut untuk melihat event terdeteksi `DUPLICATE`, lalu jalankan `pytest tests/integration/test_backfill_recovery.py`. |
 
 ### Perintah untuk Dijalankan Live
+
+1. Cek aktivitas producer & consumer (tanpa CommitFailedError)
 ```powershell
-# 1. Cek aktivitas producer & consumer (tanpa CommitFailedError)
 docker logs --tail 8 fdp-producer
+```
+```powershell
 docker logs --tail 12 fdp-consumer
+```
 
-# 2. Cek topik Redpanda
+2. Cek topik Redpanda
+```powershell
 docker exec fdp-redpanda rpk topic list
+```
 
-# 3. Cek offset consumer yang tersimpan
+3. Cek offset consumer yang tersimpan
+```powershell
 Get-Content data\state\consumer_offsets.json
+```
 
-# 4. Cek metrik lag, freshness, dan throughput langsung dari consumer
+4. Cek metrik lag, freshness, dan throughput langsung dari consumer
+```powershell
 docker exec fdp-consumer python -c "import urllib.request; print('\n'.join(l for l in urllib.request.urlopen('http://localhost:9001/metrics').read().decode().splitlines() if any(k in l for k in ['fdp_stream_lag','fdp_ingest_freshness','fdp_stream_events'])))"
+```
 
-# 5. Uji replay dari arsip Bronze 2x berturut-turut (idempotensi & dedup SQLite)
+5. Uji replay dari arsip Bronze 2x berturut-turut (idempotensi & dedup SQLite)
+```powershell
 docker compose exec consumer python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl --max-messages 200
+```
+```powershell
 docker compose exec consumer python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl --max-messages 200
+```
 
-# 6. Jalankan integration test replay & karantina late event
+6. Jalankan integration test replay & karantina late event
+```powershell
 .venv\Scripts\python.exe -m pytest -v -p no:cacheprovider tests/integration/test_backfill_recovery.py
 ```
 
@@ -291,8 +318,9 @@ docker compose exec consumer python -m src.streaming.stream_consumer --replay-br
 | 08:30–10:30 | Uji keterkaitan prediksi & monitoring ML | Tunjukkan `GET /api/v1/ml/anomalies` di Swagger, metrik ML di `GET /api/v1/metrics`, dan jelaskan kejujuran ilmiah (tanpa label insiden → precision/recall belum diklaim). |
 
 ### Perintah & Payload untuk Dijalankan Live
+
+1. Tampilkan provenance, split temporal 80/20, code_version, baseline, dan drift dari report Gold
 ```powershell
-# 1. Tampilkan provenance, split temporal 80/20, code_version, baseline, dan drift dari report Gold
 $r = Get-Content data\gold\opensky_anomaly_report.json -Raw | ConvertFrom-Json
 [pscustomobject]@{
   status          = $r.status
@@ -305,20 +333,31 @@ $r = Get-Content data\gold\opensky_anomaly_report.json -Raw | ConvertFrom-Json
   transitions     = $r.transition_count
   anomalies       = $r.anomaly_count
 } | Format-List
+```
+```powershell
 Write-Host "=== Perbandingan Model vs Baseline Robust Z-Score ==="
 $r.model_comparison | Format-List
+```
+```powershell
 Write-Host "=== Distribusi Skor & Drift ==="
 $r.score_distribution | Format-List
-
-# 2. Tampilkan perbandingan 3 eksperimen pada hold-out test set yang sama (8.266 sampel)
+```
+2. Tampilkan perbandingan 3 eksperimen pada hold-out test set yang sama (8.266 sampel)
+```powershell
 Get-Content evidence\ml_experiments_comparison.json
+```
 
-# 3. Pastikan artefak model (selected + candidate B) & log eksperimen tersimpan
+3. Pastikan artefak model (selected + candidate B) & log eksperimen tersimpan
+```powershell
 Get-Item data\gold\opensky_isolation_forest.pkl, data\gold\opensky_isolation_forest_cand_b.pkl, data\gold\ml_experiments.jsonl | Select-Object Name, Length, LastWriteTime
+```
 
-# 4. Uji endpoint eksperimen & cek metrik monitoring ML
+4. Uji endpoint eksperimen & cek metrik monitoring ML
+```powershell
 $k = (Select-String -Path .env -Pattern '^FDP_API_KEY_VIEWER=(.*)').Matches.Groups[1].Value
 curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/ml/experiments | ConvertFrom-Json | Select-Object count, @{n='selected_model';e={$_.latest_comparison.selected_model_version}}
+```
+```powershell
 curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/metrics | Select-String "anomaly|ml_|drift"
 ```
 
@@ -401,16 +440,24 @@ curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/metrics | Select-Str
 ### Perintah untuk Dijalankan Live
 ```powershell
 $k = (Select-String -Path .env -Pattern '^FDP_API_KEY_VIEWER=(.*)').Matches.Groups[1].Value
+```
 
-# 1. Rekonsiliasi KPI Dashboard vs API /api/v1/ml/overview
+1. Rekonsiliasi KPI Dashboard vs API /api/v1/ml/overview
+```powershell
 curl.exe -s -H "X-API-Key: $k" http://localhost:8000/api/v1/ml/overview | ConvertFrom-Json |
   Select-Object scope, @{n='live_count';e={$_.live.count}}, @{n='transitions';e={$_.batch.transition_count}}, @{n='anomalies';e={$_.batch.anomaly_count}}, @{n='model_version';e={$_.batch.model_version}}
+```
 
-# 2. Uji error handling input tanggal invalid di API (F-10)
+2. Uji error handling input tanggal invalid di API (F-10)
+```powershell
 curl.exe -i -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?start=bukan-tanggal&end=2026-12-20" | Select-Object -First 15
+```
 
-# 3. Rekonsiliasi live 2 rentang tanggal berbeda via endpoint date-range (F-13)
+3. Rekonsiliasi live 2 rentang tanggal berbeda via endpoint date-range (F-13)
+```powershell
 curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?start=2026-12-01&end=2026-12-15" | ConvertFrom-Json | Select-Object start, end, count, movements
+```
+```powershell
 curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?start=2026-12-16&end=2026-12-23" | ConvertFrom-Json | Select-Object start, end, count, movements
 ```
 
@@ -457,16 +504,21 @@ curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/date-range?
 | 06:30–08:00 | Catatan `node-exporter` (jujur sesuai ADR-005) | Tunjukkan `src/common/metrics.py` dan jelaskan secara transparan bahwa metrik host CPU/mem/disk penuh memakai profile opsional `host-metrics` di Linux karena batas mount `/` pada Docker Desktop Windows. |
 
 ### Perintah untuk Dijalankan Live
-```powershell
-# 1. Lihat 8 baris terakhir structured log (format JSON dengan timestamp, severity, service, run_id)
-Get-Content logs\structured.jsonl -Tail 8
 
-# 2. Ambil satu run_id terbaru dan telusuri semua log yang memiliki run_id yang sama (correlation ID)
+1. Lihat 8 baris terakhir structured log (format JSON dengan timestamp, severity, service, run_id)
+```powershell
+Get-Content logs\structured.jsonl -Tail 8
+```
+
+2. Ambil satu run_id terbaru dan telusuri semua log yang memiliki run_id yang sama (correlation ID)
+```powershell
 $rid = (Get-Content logs\structured.jsonl -Tail 1 | ConvertFrom-Json).run_id
 Write-Host "Menelusuri run_id: $rid"
 Select-String -Path logs\structured.jsonl -Pattern $rid | Select-Object -First 10
+```
 
-# 3. Lihat daftar file metrik per eksekusi job di evidence/metrics/
+3. Lihat daftar file metrik per eksekusi job di evidence/metrics/
+```powershell
 Get-ChildItem evidence\metrics | Sort-Object LastWriteTime -Descending | Select-Object -First 8 Name, LastWriteTime
 ```
 
@@ -509,21 +561,32 @@ Get-ChildItem evidence\metrics | Sort-Object LastWriteTime -Descending | Select-
 | 07:00–09:30 | Bukti riwayat delivery & timeline end-to-end | Tampilkan `GET http://localhost:9001/alerts/history?limit=10`, `evidence/alerts/alert_history.jsonl`, dan `evidence/alerts/alert_timeline.json` (tunjukkan `"telegram": "delivered"` serta siklus trigger → delivery → resolved untuk ketiga alert). |
 
 ### Perintah untuk Dijalankan Live
+
+1. Lihat riwayat alert dari webhook receiver
 ```powershell
-# 1. Lihat riwayat alert dari webhook receiver
 curl.exe -s "http://localhost:9001/alerts/history?limit=5"
+```
 
-# 2. Lihat bukti timeline end-to-end ketiga alert (trigger -> delivery -> resolved)
+2. Lihat bukti timeline end-to-end ketiga alert (trigger -> delivery -> resolved)
+```powershell
 Get-Content evidence\alerts\alert_timeline.json
+```
 
-# 3. Lihat bukti delivery Telegram ("telegram": "delivered") di alert_history.jsonl
+3. Lihat bukti delivery Telegram ("telegram": "delivered") di alert_history.jsonl
+```powershell
 Get-Content evidence\alerts\alert_history.jsonl -Tail 8
+```
 
-# (Opsional - Demo Live Asli ServiceResourceUnhealthy; boleh timelapse 3-4 menit saat edit)
-# docker compose stop api
-# -> pantau http://localhost:9090/alerts & Telegram hingga [FIRING]
-# docker compose start api
-# -> pantau hingga [RESOLVED]
+(Opsional - Demo Live Asli ServiceResourceUnhealthy; boleh timelapse 3-4 menit saat edit)
+```powershell
+docker compose stop api
+```
+-> pantau http://localhost:9090/alerts & Telegram hingga [FIRING]
+```powershell
+docker compose start api
+```
+-> pantau hingga [RESOLVED]
+```powershell
 
 # (Opsional - Demo Live Asli StreamLagOrFreshnessHigh; boleh timelapse ~7 menit saat edit)
 # docker compose stop producer
@@ -578,22 +641,31 @@ Get-Content evidence\alerts\alert_history.jsonl -Tail 8
 | 07:00–09:00 | Audit Log & Threat Checklist | Tampilkan `logs/audit.jsonl` terbaru dan `docs/SECURITY.md` (access matrix, pembatasan jaringan demo, dan risiko tersisa). |
 
 ### Perintah untuk Dijalankan Live
-```powershell
-# 1. Uji tanpa API key (harus 401)
-curl.exe -s -o NUL -w "no_auth_status=%{http_code}`n" http://localhost:8000/api/v1/flights/active
 
-# 2. Uji pemisahan role: viewer mencoba endpoint operator POST /api/v1/ml/anomaly-inference (harus 403)
+1. Uji tanpa API key (harus 401)
+```powershell
+curl.exe -s -o NUL -w "no_auth_status=%{http_code}`n" http://localhost:8000/api/v1/flights/active
+```
+
+2. Uji pemisahan role: viewer mencoba endpoint operator POST /api/v1/ml/anomaly-inference (harus 403)
+```powershell
 $viewerKey = (Select-String -Path .env -Pattern '^FDP_API_KEY_VIEWER=(.*)').Matches.Groups[1].Value
 $validBody = '{"icao24":"5002eb","callsign":"T7MEL","latitude":0.1443,"longitude":103.7378,"derived_speed_kmh":728.56,"reported_speed_kmh":754.74,"speed_gap_kmh":26.18,"altitude_rate_mps":-38.1,"reported_vertical_rate_mps":-10.4,"turn_rate_deg_s":3.995}'
 curl.exe -s -o NUL -w "viewer_on_operator_status=%{http_code}`n" -X POST -H "X-API-Key: $viewerKey" -H "Content-Type: application/json" -d $validBody http://localhost:8000/api/v1/ml/anomaly-inference
+```
 
-# 3. Uji HTTPS via Nginx TLS Proxy (TLS 1.2/1.3, sertifikat self-signed demo)
+3. Uji HTTPS via Nginx TLS Proxy (TLS 1.2/1.3, sertifikat self-signed demo)
+```powershell
 curl.exe -s -k https://localhost:8443/api/v1/health
+```
 
-# 4. Pastikan .env tidak di-track Git
+4. Pastikan .env tidak di-track Git
+```powershell
 git status --short .env; if ($?) { "Check git ls-files:" }; git ls-files .env
+```
 
-# 5. Lihat jejak audit terbaru
+5. Lihat jejak audit terbaru
+```powershell
 Get-Content logs\audit.jsonl -Tail 5
 ```
 
@@ -640,24 +712,35 @@ Get-Content logs\audit.jsonl -Tail 5
 | 07:30–09:00 | Schema Evolution & Tabel ACID Postgres (F-07) | Buka `config/init_db.sql` (schema `bronze`, `silver`, `gold`, `ops`) dan tunjukkan struktur snapshot Parquet di `data/gold/` (`version=*`, `*.snapshot.json`). |
 
 ### Perintah untuk Dijalankan Live
-```powershell
-# 1. Tampilkan 3 layer Medallion (Bronze, Silver, Gold)
-Write-Host "=== BRONZE ==="; Get-ChildItem data\bronze -File | Select-Object -ExpandProperty Name
-Write-Host "=== SILVER ==="; Get-ChildItem data\silver -File | Select-Object -ExpandProperty Name
-Write-Host "=== GOLD ===";   Get-ChildItem data\gold -File   | Select-Object -ExpandProperty Name
 
-# 2. Lihat laporan Quality Gate terbaru
+1. Tampilkan 3 layer Medallion (Bronze, Silver, Gold)
+```powershell
+Write-Host "=== BRONZE ==="; Get-ChildItem data\bronze -File | Select-Object -ExpandProperty Name
+```
+```powershell
+Write-Host "=== SILVER ==="; Get-ChildItem data\silver -File | Select-Object -ExpandProperty Name
+```
+```powershell
+Write-Host "=== GOLD ===";   Get-ChildItem data\gold -File   | Select-Object -ExpandProperty Name
+```
+2. Lihat laporan Quality Gate terbaru
+```powershell
 $latestQ = Get-ChildItem evidence\quality\*.json | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 Write-Host "Latest Quality Report: $($latestQ.Name)"
 Get-Content $latestQ.FullName
-
-# 3. Lihat sampel record karantina DLQ
+```
+3. Lihat sampel record karantina DLQ
+```powershell
 Get-Content data\silver\dlq_events.jsonl -Tail 2
+```
 
-# 4. Lihat katalog ownership, klasifikasi, dan retensi
+4. Lihat katalog ownership, klasifikasi, dan retensi
+```powershell
 Get-Content data\lineage\catalog.json
+```
 
-# 5. Lihat lineage terbaru (Bronze -> Silver -> Gold dengan sha256 & row_count)
+5. Lihat lineage terbaru (Bronze -> Silver -> Gold dengan sha256 & row_count)
+```powershell
 Get-Content data\lineage\lineage.jsonl -Tail 3
 ```
 
@@ -706,19 +789,29 @@ Get-Content data\lineage\lineage.jsonl -Tail 3
 | 08:00–10:30 | **Profiling Before/After Tuning & Analisis Trade-off** (F-19) | Buka `docs/PROFILING.md`, `evidence/profiling/benchmark_chart.png`, `evidence/profiling/configuration_diff.diff`, dan `evidence/profiling/summary.json` (23 Des 2026: geofence **4,06× lebih cepat**, serving p95 **2,30× lebih cepat**, inference p50/p95 `18,09`/`25,84 ms`, freshness `p50=8,84s`/`p95=265,38s`). |
 
 ### Perintah untuk Dijalankan Live
+
+1. Jalankan seluruh unit & integration test beserta coverage (F-18)
 ```powershell
-# 1. Jalankan seluruh unit & integration test beserta coverage (F-18)
 .venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --cov=src --cov-report=term
+```
 
-# 2. Jalankan backup ber-manifest SHA-256 & restore ke folder terpisah (F-17)
+2. Jalankan backup ber-manifest SHA-256 & restore ke folder terpisah (F-17)
+```powershell
 $b = .venv\Scripts\python.exe -m scripts.backup --keep 1 | ConvertFrom-Json; $b
+```
+```powershell
 .venv\Scripts\python.exe -m scripts.restore --manifest "$($b.backup)\manifest.json" --target c:\De\Dokumen\DABD\restore_test
+```
+```powershell
 Get-ChildItem c:\De\Dokumen\DABD\restore_test | Select-Object Name
-
-# 3. Tampilkan ringkasan profiling & trade-off (F-19)
+```
+3. Tampilkan ringkasan profiling & trade-off (F-19)
+```powershell
 Get-Content evidence\profiling\summary.json
+```
 
-# 4. Cek riwayat commit Git (versioned repo)
+4. Cek riwayat commit Git (versioned repo)
+```powershell
 git log --oneline -n 10
 ```
 
@@ -772,18 +865,25 @@ git log --oneline -n 10
 | 06:30–07:30 | Penutup & kesimpulan | Tampilkan `README.md` / slide penutup. |
 
 ### Perintah untuk Dijalankan Live
-```powershell
-# 1. Pastikan seluruh stack kembali sehat & aktif pasca-demo alert
-docker compose start producer api
-docker compose ps --all --format "table {{.Name}}\t{{.Status}}"
 
-# 2. Ambil 1 contoh pesawat aktif di Indonesia & lacak jejaknya di Bronze
+1. Pastikan seluruh stack kembali sehat & aktif pasca-demo alert
+```powershell
+docker compose start producer api
+```
+```powershell
+docker compose ps --all --format "table {{.Name}}\t{{.Status}}"
+```
+
+2. Ambil 1 contoh pesawat aktif di Indonesia & lacak jejaknya di Bronze
+```powershell
 $k = (Select-String -Path .env -Pattern '^FDP_API_KEY_VIEWER=(.*)').Matches.Groups[1].Value
 $sample = (curl.exe -s -H "X-API-Key: $k" "http://localhost:8000/api/v1/flights/active?limit=1" | ConvertFrom-Json).data[0]
 Write-Host "Melacak icao24=$($sample.icao24) callsign=$($sample.callsign)"
 Select-String -Path data\bronze\flight_events_raw.jsonl -Pattern $sample.icao24 | Select-Object -Last 2
+```
 
-# 3. Pastikan tidak ada alert firing tersisa
+3. Pastikan tidak ada alert firing tersisa
+```powershell
 curl.exe -s http://localhost:9090/api/v1/alerts | ConvertFrom-Json | Select-Object -ExpandProperty data | Select-Object -ExpandProperty alerts | Where-Object { $_.state -eq 'firing' }
 ```
 
