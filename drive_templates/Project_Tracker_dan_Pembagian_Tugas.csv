@@ -1,15 +1,20 @@
 Task ID,Kategori,Modul / Fitur,Deskripsi Tugas,PIC,Estimasi (Hari),Status,Dependencies,Catatan / Deliverable
-T-01,Infrastruktur,F-01 Container Deployment,Setup Docker Compose Redpanda & Postgres,Alvian Damar,2,Selesai,-,docker-compose.yml aktif
-T-02,Data Ingestion,F-02 Batch Ingestion,Ingest data bandara OurAirports ke Parquet & batch_id,Talitha Sukma,2,Selesai,-,src/batch/ingest_airports.py
-T-03,Data Ingestion,F-04 Stream Producer,Tarik live OpenSky API kirim ke Redpanda topic,Alvian Damar,3,Selesai,T-01,src/streaming/stream_producer.py
-T-04,Streaming,F-05 & F-08 Dedup & Quality Gate,Validasi rentang koordinat & dedup event_id (DLQ),Stefani Ayudya,3,Selesai,T-03,src/streaming/stream_consumer.py
-T-05,Storage,F-06 Medallion Storage,Implementasi struktur folder Bronze/Silver/Gold & DDL DB,Talitha Sukma,2,Selesai,T-02,data/bronze silver gold & init_db.sql
-T-06,Machine Learning,F-11 Dataset & Feature Store,Ekstraksi fitur transisi posisi/kecepatan/ketinggian/arah dari arsip OpenSky,Trisha Garnis,3,Selesai,T-05,src/ml/detect_anomalies.py
-T-07,Machine Learning,F-11 ML Training & Versioning,Training Isolation Forest & pencatatan versi model/dataset,Trisha Garnis,3,Selesai,T-06,src/ml/detect_anomalies.py
-T-08,Serving,F-10 Serving SQL & REST API,FastAPI endpoints active flights & airport mart,Alvian Damar,3,Selesai,T-05,src/serving/api.py
-T-09,Serving,F-12 ML Inference Integration,Endpoint POST /ml/anomaly-inference dengan model Isolation Forest,Trisha Garnis,2,Selesai,T-07 & T-08,src/serving/api.py
-T-10,Frontend,F-13 Analytics Dashboard,React UI cockpit radar & live inference playground,Stefani Ayudya,4,Selesai,T-08 & T-09,web-dashboard/
-T-11,Observability,F-14 & F-15 Monitoring & Alerting,Prometheus metrics exporter & 3 alert rules,Alvian Damar,2,Dalam Proses,T-01,monitoring/
-T-12,Testing,F-18 Automated Unit Tests,Pytest/Unittest coverage >= 40% untuk transform & gate,Stefani Ayudya,2,Selesai,T-04,tests/unit/test_pipeline.py
-T-13,Dokumentasi,F-09 & ADR Architecture Records,Tulis dokumen ADR-01 s/d ADR-05 & arsitektur,Talitha Sukma,3,Selesai,-,docs/adr/ & DOKUMENTASI_PROYEK.md
-T-14,Finalisasi,F-20 Video Demo & Laporan,Penyusunan video demo rekaman & laporan akhir tim,Semua Anggota,3,Belum Mulai,T-10 & T-11,Folder 04_Video_Demo
+T-01,Infrastruktur,F-01 Container Deployment,Setup Docker Compose Redpanda & Postgres,Trisha Garnis,2,Selesai,-,docker-compose.yml aktif
+T-02,Data Ingestion,F-02 Batch Ingestion,Ingest data bandara OurAirports ke Parquet & batch_id,Trisha Garnis,2,Selesai,-,src/batch/ingest_airports.py
+T-03,Batch Transform,F-03 Transformasi Incremental & Backfill,Transformasi incremental merge/replace retry & backfill dari arsip Bronze,Alvian Damar,2,Selesai,T-02,src/batch/transform.py
+T-04,Data Ingestion,F-04 Stream Producer,Tarik live OpenSky API kirim ke Redpanda topic,Alvian Damar,3,Selesai,T-01,src/streaming/stream_producer.py
+T-05,Streaming,F-05 Event-Time & Deduplikasi,Pemisahan event_time vs ingest_time & dedup event_id SQLite,Trisha Garnis,2,Selesai,T-04,src/streaming/stream_consumer.py
+T-06,Governance,F-08 Data Quality Gate,Validasi rentang koordinat & isolasi invalid record (DLQ),Alvian Damar,2,Selesai,T-04,src/common/quality.py & config/quality_rules.json
+T-07,Storage,F-06 & F-07 Medallion Storage & Parquet,Implementasi struktur folder Bronze/Silver/Gold snapshot Parquet & DDL DB,Trisha Garnis,2,Selesai,T-02,data/bronze silver gold & init_db.sql
+T-08,Machine Learning,F-11 Dataset & Feature Store,Ekstraksi fitur transisi posisi/kecepatan/ketinggian/arah dari arsip OpenSky,Trisha Garnis,3,Selesai,T-07,src/ml/detect_anomalies.py
+T-09,Machine Learning,F-11 ML Training & Versioning,Training Isolation Forest & pencatatan versi model/dataset/code,Trisha Garnis,3,Selesai,T-08,src/ml/detect_anomalies.py
+T-10,Serving,F-10 Serving SQL & REST API,FastAPI endpoints active flights & airport mart,Trisha Garnis,3,Selesai,T-07,src/serving/api.py
+T-11,Serving,F-12 ML Inference Integration,Endpoint POST /ml/anomaly-inference dengan model Isolation Forest,Alvian Damar,2,Selesai,T-09 & T-10,src/serving/api.py
+T-12,Frontend,F-13 Analytics Dashboard,React UI cockpit radar & live inference playground,Trisha Garnis,4,Selesai,T-10 & T-11,web-dashboard/
+T-13,Observability,F-14 Metrics & Structured Logs,Prometheus metrics exporter & structured JSONL logging,Trisha Garnis,2,Selesai,T-01,src/common/metrics.py & logs/structured.jsonl
+T-14,Observability,F-15 Tiga Alert End-to-End,3 rule alert Alertmanager webhook & notifikasi Telegram,Alvian Damar,2,Selesai,T-13,monitoring/prometheus/alert_rules.yml
+T-15,Keamanan & Recovery,F-16 & F-17 Security Audit & Backup Restore,RBAC 3 peran TLS proxy audit log serta backup/restore manifest,Trisha Garnis,2,Selesai,T-10,docs/SECURITY.md & scripts/backup.py
+T-16,Testing,F-18 Automated Unit Tests,Pytest/Unittest coverage >= 40% untuk transform & gate,Trisha Garnis,2,Selesai,T-05 & T-06,tests/unit/ & tests/integration/
+T-17,Profiling,F-19 Profiling & Trade-Off,Benchmark throughput p50/p95 latency & before/after tuning,Alvian Damar,2,Selesai,T-10 & T-11,scripts/profile_pipeline.py & docs/PROFILING.md
+T-18,Dokumentasi,F-09 & ADR Architecture Records,Tulis metadata/lineage catalog dokumen ADR-01 s/d ADR-05 & arsitektur,Trisha Garnis,3,Selesai,-,docs/adr/ & data/lineage/
+T-19,Finalisasi,F-20 Video Demo & Laporan,Penyusunan video demo rekaman & laporan akhir,Trisha Garnis,3,Selesai,T-12 & T-14,Folder 04_Video_Demo
