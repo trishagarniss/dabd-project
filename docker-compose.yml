@@ -25,8 +25,8 @@ services:
       - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
       - --set redpanda.auto_create_topics_enabled=true
     ports:
-      - "19092:19092"
-      - "9644:9644"
+      - "127.0.0.1:19092:19092"
+      - "127.0.0.1:9644:9644"
     volumes:
       - redpanda-data:/var/lib/redpanda/data
     healthcheck:
@@ -47,11 +47,15 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-fdp_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fdp_password}
       POSTGRES_DB: ${POSTGRES_DB:-flight_platform}
+      FDP_DB_VIEWER_PASSWORD: ${FDP_DB_VIEWER_PASSWORD:?set in .env}
+      FDP_DB_OPERATOR_PASSWORD: ${FDP_DB_OPERATOR_PASSWORD:?set in .env}
+      FDP_DB_ADMIN_PASSWORD: ${FDP_DB_ADMIN_PASSWORD:?set in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./config/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql:ro
+      - ./config/init_db.sql:/sql/init_db.sql:ro
+      - ./config/init_db.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-fdp_user} -d ${POSTGRES_DB:-flight_platform}"]
       interval: 5s
@@ -68,7 +72,7 @@ services:
     container_name: fdp-api
     command: python -m uvicorn src.serving.api:app --host 0.0.0.0 --port 8000
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       redpanda: {condition: service_healthy}
       postgres: {condition: service_healthy}
@@ -140,7 +144,7 @@ services:
       - --storage.tsdb.path=/prometheus
       - --web.enable-lifecycle
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
@@ -156,7 +160,7 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: fdp-alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     volumes:
       - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
@@ -171,8 +175,34 @@ services:
     container_name: fdp-webhook
     command: python -m uvicorn src.monitoring.webhook_receiver:app --host 0.0.0.0 --port 9001
     ports:
-      - "9001:9001"
+      - "127.0.0.1:9001:9001"
     networks: [backend, frontend]
+
+  tls-proxy:
+    image: nginx:1.27-alpine
+    container_name: fdp-tls-proxy
+    # Self-signed certificate generated on first start (demo). Replace with a CA-issued cert in production.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /etc/nginx/certs
+        if [ ! -f /etc/nginx/certs/tls.crt ]; then
+          apk add --no-cache openssl >/dev/null
+          openssl req -x509 -nodes -newkey rsa:2048 -days 365 -subj /CN=localhost \
+            -keyout /etc/nginx/certs/tls.key -out /etc/nginx/certs/tls.crt
+        fi
+        nginx -g 'daemon off;'
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./config/nginx/tls-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+      - tls-certs:/etc/nginx/certs
+    depends_on: [api]
+    networks: [backend, frontend]
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits: {cpus: '0.25', memory: 128M}
 
   node-exporter:
     profiles: ["host-metrics"] # Windows Docker Desktop cannot bind "/" rslave by default
@@ -193,7 +223,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: 'false'
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - grafana-data:/var/lib/grafana
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -218,3 +248,4 @@ volumes:
   prometheus-data:
   alertmanager-data:
   grafana-data:
+  tls-certs:

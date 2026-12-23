@@ -7,11 +7,11 @@ import {
 import L from 'leaflet'
 import { MapContainer, Polyline, TileLayer, ZoomControl, useMap } from 'react-leaflet'
 
-const API_BASE = 'http://localhost:8000/api/v1'
+const API_BASE = 'http://127.0.0.1:8000/api/v1'
 const SERVICE_LINKS = [
-  { label: 'Prometheus', href: 'http://localhost:9090/targets', hint: 'Target scrape aktif' },
-  { label: 'Grafana', href: 'http://localhost:3000/', hint: 'Dashboard visual metrik' },
-  { label: 'API docs', href: 'http://localhost:8000/docs', hint: 'Swagger OpenAPI' },
+  { label: 'Prometheus', href: 'http://127.0.0.1:9090/targets', hint: 'Target scrape aktif' },
+  { label: 'Grafana', href: 'http://127.0.0.1:3000/', hint: 'Dashboard visual metrik' },
+  { label: 'API docs', href: 'http://127.0.0.1:8000/docs', hint: 'Swagger OpenAPI' },
   { label: 'Metrik', href: `${API_BASE}/metrics`, hint: 'Endpoint metrik Prometheus' },
 ]
 const DEMO_KEYS = {

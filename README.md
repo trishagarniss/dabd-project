@@ -31,6 +31,8 @@ Alamat lokal:
 - Grafana: `http://localhost:3000`
 - Prometheus: `http://localhost:9090`
 - Alertmanager: `http://localhost:9093`
+- API via TLS: `https://localhost:8443` (sertifikat self-signed)
+- Notifikasi alert ke Telegram: isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_CHAT_ID` di `.env` (lihat `docs/RUNBOOK.md#notifikasi-telegram`)
 
 Kunci demo viewer/operator/admin dikonfigurasi melalui `.env`; lihat `.env.example`. Jangan gunakan kunci demo untuk deployment publik.
 

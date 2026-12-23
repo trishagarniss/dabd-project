@@ -31,7 +31,7 @@ GOLD_ACTIVE = GOLD_DIR / "active_flights_mart"
 GOLD_DENSITY = GOLD_DIR / "airspace_density_mart"
 
 
-def _airports_silver() -> tuple[pd.DataFrame, dict]:
+def _airports_silver(policy: str = "merge") -> tuple[pd.DataFrame, dict]:
     raw = read_latest(AIRPORTS_RAW)
     if raw.empty:
         raise FileNotFoundError("Run src.batch.ingest_airports first")
@@ -51,18 +51,35 @@ def _airports_silver() -> tuple[pd.DataFrame, dict]:
     df["updated_at"] = df.get("ingest_time", utcnow_iso())
     report = validate_dataframe(df, "airports")
     set_quality("airports", report["pass_ratio"])
-    write_snapshot(df, SILVER_AIRPORTS, keys=["icao_code"], description="Normalised airport master")
+    write_snapshot(df, SILVER_AIRPORTS, keys=["icao_code"], description="Normalised airport master",
+                   policy=policy)
     return df, report
 
 
-def _gold(airports: pd.DataFrame) -> dict[str, int]:
+def _in_window(frame: pd.DataFrame, start: str | None, end: str | None) -> pd.DataFrame:
+    """Restrict rows to a [start, end] event_time window (backfill range, inclusive)."""
+    if frame.empty or "event_time" not in frame.columns or not (start or end):
+        return frame
+    times = pd.to_datetime(frame["event_time"], utc=True, errors="coerce")
+    mask = pd.Series(True, index=frame.index)
+    if start:
+        mask &= times >= pd.Timestamp(start, tz="UTC")
+    if end:
+        mask &= times <= pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1) \
+            if len(end) <= 10 else times <= pd.Timestamp(end, tz="UTC")
+    return frame[mask]
+
+
+def _gold(airports: pd.DataFrame, policy: str = "merge", backfill_start: str | None = None,
+          backfill_end: str | None = None) -> dict[str, int]:
     airport_dim = airports[[
         "icao_code", "iata_code", "name", "country", "latitude", "longitude", "elevation_ft"
     ]].copy().drop_duplicates(subset=["icao_code"])
     airport_dim["updated_at"] = utcnow_iso()
-    write_snapshot(airport_dim, GOLD_AIRPORTS, keys=["icao_code"], description="Airport dimension mart")
+    write_snapshot(airport_dim, GOLD_AIRPORTS, keys=["icao_code"], description="Airport dimension mart",
+                   policy=policy)
 
-    flights = read_latest(SILVER_FLIGHTS)
+    flights = _in_window(read_latest(SILVER_FLIGHTS), backfill_start, backfill_end)
     if not flights.empty:
         latest = flights.sort_values("event_time").drop_duplicates("icao24", keep="last")
         active = pd.DataFrame({
@@ -93,8 +110,10 @@ def _gold(airports: pd.DataFrame) -> dict[str, int]:
         ])
 
     density["last_aggregated_at"] = utcnow_iso()
-    write_snapshot(active, GOLD_ACTIVE, keys=["icao24"], description="Current active flights mart")
-    write_snapshot(density, GOLD_DENSITY, keys=["origin_country"], description="Airspace density mart")
+    write_snapshot(active, GOLD_ACTIVE, keys=["icao24"], description="Current active flights mart",
+                   policy=policy)
+    write_snapshot(density, GOLD_DENSITY, keys=["origin_country"], description="Airspace density mart",
+                   policy=policy)
     return {
         "gold.airport_dimension": len(airport_dim),
         "gold.active_flights_mart": len(active),
@@ -109,8 +128,8 @@ def run_transform(policy: str = "merge", backfill_start: str | None = None,
     for attempt in range(retry + 1):
         try:
             with measure_job("transform_batch") as meta:
-                airports, airport_report = _airports_silver()
-                counts = _gold(airports)
+                airports, airport_report = _airports_silver(policy)
+                counts = _gold(airports, policy, backfill_start, backfill_end)
                 meta["rows"] = len(airports) + sum(counts.values())
             if not enforce(airport_report):
                 log.warning("quality threshold not met - gold publication marked DEGRADED",
@@ -123,7 +142,8 @@ def run_transform(policy: str = "merge", backfill_start: str | None = None,
             count_event("gold_published", "batch")
             log.info("transform completed", extra={"job": "transform_batch", "status": "SUCCESS",
                                                    "rows": meta["rows"]})
-            return {"counts": counts, "quality": [airport_report], "policy": policy}
+            return {"counts": counts, "quality": [airport_report], "policy": policy,
+                    "backfill": {"start": backfill_start, "end": backfill_end}, "attempt": attempt + 1}
         except Exception as exc:
             last_error = exc
             log.error("transform attempt failed", extra={"job": "transform_batch", "attempt": attempt + 1,

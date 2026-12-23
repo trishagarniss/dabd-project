@@ -8,7 +8,7 @@ docker compose ps             # semua service healthy
 python -m pytest --cov=src --cov-report=term
 ```
 
-## A. BatchJobFailed
+## A. Batch job failed
 - **Trigger:** `increase(fdp_job_rows_total{status="FAILED"}[10m]) > 0` selama 1m,
   severity `critical`, owner `data-engineering`.
 - **Diagnosis:** `logs/structured.jsonl` (cari `"status":"FAILED"`, `job`, `run_id`),
@@ -17,7 +17,7 @@ python -m pytest --cov=src --cov-report=term
   OpenSky, input Bronze, dan checksum. Rerun bersifat idempoten karena `batch_id` dan `keys`.
 - **Clear:** metrik FAILED berhenti, status alert `resolved`, dicatat oleh webhook.
 
-## B. StreamLagOrFreshnessHigh
+## B. Stream lag or freshness high
 - **Trigger:** `fdp_stream_lag_seconds > 120` ATAU freshness `> 300s` selama 2m,
   severity `warning`, owner `streaming`.
 - **Diagnosis:** `evidence/metrics/job_*.jsonl`, `logs/structured.jsonl`,
@@ -27,7 +27,7 @@ python -m pytest --cov=src --cov-report=term
   `python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_events_raw.jsonl`.
 - **Clear:** lag/freshness kembali di bawah threshold; resolved dicatat.
 
-## C. ServiceResourceUnhealthy
+## C. Service resource unhealthy
 - **Trigger:** CPU > 90% ATAU memory > 1500 MB ATAU `up{job="fdp-api"} == 0` selama 3m,
   severity `critical`, owner `platform`.
 - **Diagnosis:** Grafana "SkyPulse Operations", `GET /api/v1/metrics`, Docker stats.
@@ -100,3 +100,14 @@ python -m src.streaming.stream_consumer --replay-bronze data/bronze/flight_event
 python -m src.batch.transform --backfill-start 2024-01-01 --backfill-end 2024-01-14
 ```
 Replay kedua menghasilkan `DUPLICATE` untuk semua event (idempoten).
+
+
+## Notifikasi Telegram
+
+Alert Alertmanager -> webhook-receiver -> Telegram Bot API (firing dan resolved).
+
+1. Buat bot lewat @BotFather, salin token.
+2. Kirim satu pesan ke bot, lalu buka https://api.telegram.org/bot<TOKEN>/getUpdates untuk membaca chat.id.
+3. Isi TELEGRAM_BOT_TOKEN dan TELEGRAM_CHAT_ID di .env, lalu docker compose up -d webhook-receiver.
+4. Uji: `curl -X POST http://localhost:9001/alerts/telegram-test` (respons `{\"telegram\":\"delivered\"}`).
+5. Status pengiriman tiap alert tersimpan di `evidence/alerts/alert_history.jsonl` (field `telegram`).

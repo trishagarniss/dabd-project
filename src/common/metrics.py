@@ -31,9 +31,14 @@ if Counter is not None:
     MEM_USAGE = Gauge("fdp_memory_mb", "Process memory MB")
     DISK_USAGE = Gauge("fdp_disk_free_mb", "Free disk MB on data volume")
     MODEL_INFO = Gauge("fdp_model_info", "Loaded model version (1=loaded)", ["model_version"])
+    ML_ANOMALY_RATIO = Gauge("fdp_ml_anomaly_ratio", "Share of transitions flagged by the model")
+    ML_SCORE_P95 = Gauge("fdp_ml_score_p95", "p95 anomaly score of latest batch")
+    ML_SCORE_DRIFT = Gauge("fdp_ml_score_drift", "Mean anomaly score change vs previous batch")
+    ML_BASELINE_JACCARD = Gauge("fdp_ml_baseline_jaccard", "Agreement between baseline and model")
 else:  # pragma: no cover
     EVENTS = JOB_ROWS = JOB_DURATION = API_ERRORS = INFERENCES = None
     STREAM_LAG = FRESHNESS = QUALITY_RATIO = CPU_USAGE = MEM_USAGE = DISK_USAGE = MODEL_INFO = None
+    ML_ANOMALY_RATIO = ML_SCORE_P95 = ML_SCORE_DRIFT = ML_BASELINE_JACCARD = None
 
 SNAPSHOTS = EVIDENCE_DIR / "metrics"
 
@@ -93,6 +98,18 @@ def inference(status: str, model_version: str) -> None:
 def mark_model(model_version: str) -> None:
     if MODEL_INFO is not None:
         MODEL_INFO.labels(model_version=model_version).set(1)
+
+
+def set_ml_stats(report: dict) -> None:
+    """Expose model monitoring signals (anomaly ratio, score p95, drift, baseline agreement)."""
+    if ML_ANOMALY_RATIO is None:
+        return
+    dist = report.get("score_distribution") or {}
+    comparison = report.get("model_comparison") or {}
+    ML_ANOMALY_RATIO.set(float(dist.get("anomaly_ratio") or 0.0))
+    ML_SCORE_P95.set(float(dist.get("p95") or 0.0))
+    ML_SCORE_DRIFT.set(float(dist.get("drift_vs_previous") or 0.0))
+    ML_BASELINE_JACCARD.set(float(comparison.get("jaccard") or 0.0))
 
 
 def _refresh_system() -> None:

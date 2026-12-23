@@ -22,7 +22,7 @@ tersedia dan sudah dijalankan pada 2026-11-21; lihat `docs/DEMO_SCRIPT.md` untuk
 | F-15 | TERBUKTI | `monitoring/prometheus/alert_rules.yml`, `monitoring/alertmanager/alertmanager.yml`, `scripts/test_alerts.py`, `evidence/alerts/alert_timeline.json`, `evidence/alerts/alert_history.jsonl`, `monitoring/grafana/dashboards/sky-pulse-operations.json` |
 | F-16 | TERBUKTI | `docs/SECURITY.md`, `.env.example`, `.gitignore`, `config/init_db.sql` (3 role), `logs/audit.jsonl`, uji 401/403 `tests/unit/test_api.py`, CORS dibatasi ke origin dashboard lokal |
 | F-17 | TERBUKTI | `scripts/backup.py` (auto-prune `--keep 1`), `scripts/restore.py`, `evidence/backup_manifest_latest.json` (238 file), `evidence/restore_dry_run.json`, `evidence/restore_full_run.json`, `docs/RUNBOOK.md` |
-| F-18 | TERBUKTI | `tests/unit/`, `tests/integration/`, `pytest.ini`, `evidence/test_output.txt` (**26 passed, coverage 52%**), `evidence/coverage.json`, `evidence/coverage_html/index.html` |
+| F-18 | TERBUKTI | `tests/unit/`, `tests/integration/`, `pytest.ini`, `evidence/test_output.txt` (**33 passed, coverage 61%**, termasuk tes Telegram/policy/backfill/baseline ML), `evidence/coverage.json`, `evidence/coverage_html/index.html` |
 | F-19 | TERBUKTI | `scripts/profile_pipeline.py`, `docs/PROFILING.md`, `evidence/profiling/raw_metrics.csv`, `evidence/profiling/summary.json`, `evidence/profiling/profile_run.txt` |
 | F-20 | DIIMPLEMENTASIKAN | `docs/DEMO_SCRIPT.md`, `docs/Laporan_Proyek_SkyPulse.docx`, dokumen ini |
 

@@ -38,6 +38,22 @@ def ensure_catalog() -> dict[str, Any]:
     return json.loads(CATALOG_FILE.read_text(encoding="utf-8"))
 
 
+def _dataset_path(name: str) -> Path:
+    layer, _, dataset = name.partition(".")
+    return DATA_DIR / layer / dataset
+
+
+def _snapshot_for(name: str) -> dict[str, Any]:
+    path = _dataset_path(name)
+    info = snapshot_info(path)
+    report = path.with_suffix(".json")
+    if info.get("version") is None and report.exists():  # single-file gold report
+        import hashlib
+        return {"version": "file", "row_count": 1,
+                "sha256": hashlib.sha256(report.read_bytes()).hexdigest()}
+    return info
+
+
 def record_lineage(run_id: str, job: str, inputs: list[str], outputs: list[str],
                    row_counts: dict[str, int] | None = None, status: str = "SUCCESS",
                    consumers: list[str] | None = None) -> dict[str, Any]:
@@ -50,7 +66,7 @@ def record_lineage(run_id: str, job: str, inputs: list[str], outputs: list[str],
         "outputs": outputs,
         "consumers": consumers or ["fastapi-serving", "web-dashboard", "ml-training"],
         "row_counts": row_counts or {},
-        "snapshots": {name: snapshot_info(DATA_DIR / name.split(".", 1)[-1].replace(".", "/"))
+        "snapshots": {name: _snapshot_for(name)
                       for name in outputs if name.startswith(("gold.", "silver."))},
         "status": status,
         "recorded_at": utcnow_iso(),

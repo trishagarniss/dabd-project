@@ -36,6 +36,25 @@ FLUSH_EVERY = 5000
 _DEDUP_CONN: sqlite3.Connection | None = None
 _SEEN: set[str] | None = None
 _NEW_IDS: list[str] = []
+_LAST_INGEST_TS: float | None = None
+
+
+def _last_ingest_ts() -> float:
+    """Return epoch time of the newest Silver flight snapshot (falls back to now)."""
+    global _LAST_INGEST_TS
+    if _LAST_INGEST_TS is not None:
+        return _LAST_INGEST_TS
+    meta_file = SILVER_FLIGHTS.with_suffix(".snapshot.json")
+    if meta_file.exists():
+        try:
+            written = json.loads(meta_file.read_text(encoding="utf-8")).get("written_at")
+            if written:
+                _LAST_INGEST_TS = datetime.fromisoformat(str(written).replace("Z", "+00:00")).timestamp()
+                return _LAST_INGEST_TS
+        except (ValueError, json.JSONDecodeError, OSError):
+            pass
+    _LAST_INGEST_TS = time.time()
+    return _LAST_INGEST_TS
 
 
 def _dedup_db() -> sqlite3.Connection:
@@ -191,7 +210,10 @@ def flush() -> dict[str, int]:
                            keys=["event_id", "reasons"],
                            description="Quarantined invalid/late events")
         meta["rows"] = len(accepted) + len(rejected)
-        set_freshness(0, "silver.flight_states_clean")
+        if accepted:
+            global _LAST_INGEST_TS
+            _LAST_INGEST_TS = time.time()
+            set_freshness(0.0, "silver.flight_states_clean")
 
     record_lineage(RUN_ID, "stream_consumer", ["bronze.flight_events_raw"],
                    ["silver.flight_states_clean", "silver.dlq_events",
@@ -207,7 +229,24 @@ def _load_offsets() -> dict[str, int]:
 
 
 def _save_offsets(offsets: dict[str, int]) -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
     OFFSET_STATE.write_text(json.dumps(offsets, indent=2), encoding="utf-8")
+
+
+def _safe_commit(consumer: Any) -> bool:
+    """Commit offsets; tolerate a rebalance (CommitFailedError) instead of crashing.
+
+    Uncommitted events are re-delivered after a rebalance and removed by the durable
+    dedup table, so skipping one commit never loses or duplicates data.
+    """
+    try:
+        consumer.commit()
+        return True
+    except Exception as exc:  # kafka.errors.CommitFailedError and broker errors
+        log.warning("offset commit skipped", extra={"job": "stream_consumer", "status": "DEGRADED",
+                                                     "error": type(exc).__name__})
+        count_event("commit_failed", "consumer")
+        return False
 
 
 def replay_from_bronze(path: Path | None = None, max_messages: int | None = None) -> dict:
@@ -259,42 +298,52 @@ def run_consumer(duration_sec: int | None = None, max_messages: int | None = Non
         group_id=CONSUMER_GROUP,
         value_deserializer=lambda value: json.loads(value.decode("utf-8")),
         consumer_timeout_ms=1000 if duration_sec else 10000,
-        max_poll_interval_ms=600000,
+        max_poll_interval_ms=900000,
+        max_poll_records=200,
+        session_timeout_ms=30000,
+        heartbeat_interval_ms=10000,
     )
     stats = {"ACCEPTED": 0, "DUPLICATE": 0, "INVALID": 0, "LATE": 0}
     started = time.time()
     pending = 0
+    last_offsets: dict[str, int] = {}
     try:
+        set_freshness(max(0.0, time.time() - _last_ingest_ts()), "silver.flight_states_clean")
         while True:
             if duration_sec and (time.time() - started) > duration_sec:
                 break
             batch = consumer.poll(timeout_ms=1000, max_records=100)
+            set_freshness(max(0.0, time.time() - _last_ingest_ts()), "silver.flight_states_clean")
             for topic_partition, messages in batch.items():
                 for message in messages:
                     event = message.value
                     outcome = process_event(event)
                     stats[outcome] = stats.get(outcome, 0) + 1
                     pending += 1
+                    last_offsets[str(topic_partition)] = message.offset
                     lag = max(0.0, (time.time() * 1000 - message.timestamp) / 1000)
                     set_lag(lag, TOPIC_RAW)
                     if pending >= FLUSH_EVERY:
                         flush()
-                        consumer.commit()
-                        _save_offsets({str(tp): message.offset for tp in batch})
+                        if _safe_commit(consumer):
+                            _save_offsets(last_offsets)
                         pending = 0
                     if max_messages and sum(stats.values()) >= max_messages:
                         flush()
-                        consumer.commit()
+                        _safe_commit(consumer)
                         return stats
             if not batch:
                 set_lag(0.0, TOPIC_RAW)
-                flush()
-                consumer.commit()
+                if pending:  # commit only when there is something new to acknowledge
+                    flush()
+                    if _safe_commit(consumer):
+                        _save_offsets(last_offsets)
+                    pending = 0
                 if max_messages:
                     break
     finally:
         flush()
-        consumer.commit()
+        _safe_commit(consumer)
         consumer.close()
     log.info("consumer stopped", extra={"job": "stream_consumer", "status": "SUCCESS", **stats})
     return stats

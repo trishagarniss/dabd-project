@@ -21,6 +21,7 @@ from src.common.config import BRONZE_DIR, GOLD_DIR, in_indonesia, utcnow_iso
 
 SOURCE = BRONZE_DIR / "flight_events_raw.jsonl"
 REPORT = GOLD_DIR / "opensky_anomaly_report.json"
+BASELINE_Z_THRESHOLD = 6.0
 MODEL_ARTIFACT = GOLD_DIR / "opensky_isolation_forest.pkl"
 FEATURES = ["derived_speed_kmh", "reported_speed_kmh", "speed_gap_kmh",
             "altitude_rate_mps", "reported_vertical_rate_mps", "turn_rate_deg_s"]
@@ -145,6 +146,36 @@ def analyze(source: Path = SOURCE, report: Path = REPORT, max_transitions: int =
         scales = np.where(spreads > 1e-9, spreads, np.where(fallback_spreads > 1e-9, fallback_spreads, 1.0))
         candidates = [idx for idx, label in enumerate(labels) if label == -1]
         candidates.sort(key=lambda idx: scores[idx])
+        # Baseline pembanding: aturan statistik robust z-score (median/IQR) pada fitur yang sama.
+        baseline_z = np.abs((matrix - medians) / scales)
+        baseline_hits = set(int(i) for i in np.where(baseline_z.max(axis=1) > BASELINE_Z_THRESHOLD)[0])
+        model_hits = set(candidates)
+        overlap = len(baseline_hits & model_hits)
+        union = len(baseline_hits | model_hits)
+        anomaly_scores = -scores
+        previous_mean = None
+        if report.exists():
+            try:
+                previous_mean = json.loads(report.read_text(encoding="utf-8")).get("score_distribution", {}).get("mean")
+            except (json.JSONDecodeError, OSError):
+                previous_mean = None
+        score_distribution = {
+            "mean": round(float(anomaly_scores.mean()), 6),
+            "p95": round(float(np.percentile(anomaly_scores, 95)), 6),
+            "p99": round(float(np.percentile(anomaly_scores, 99)), 6),
+            "anomaly_ratio": round(len(candidates) / len(matrix), 6),
+            "previous_mean": previous_mean,
+            "drift_vs_previous": (round(float(anomaly_scores.mean()) - float(previous_mean), 6)
+                                  if previous_mean is not None else None),
+        }
+        model_comparison = {
+            "baseline": f"robust z-score (median/IQR) > {BASELINE_Z_THRESHOLD}",
+            "baseline_flagged": len(baseline_hits),
+            "isolation_forest_flagged": len(model_hits),
+            "overlap": overlap,
+            "jaccard": round(overlap / union, 4) if union else None,
+            "note": "Tanpa label insiden; perbandingan mengukur kesepakatan, bukan akurasi.",
+        }
         anomaly_rows = []
         for idx in candidates[:200]:
             item = transitions[idx]
@@ -187,6 +218,7 @@ def analyze(source: Path = SOURCE, report: Path = REPORT, max_transitions: int =
                   "scanned_states": scanned, "transition_count": len(transitions),
                   "anomaly_count": len(candidates), "reported_count": len(anomaly_rows),
                   "analyzed_at": utcnow_iso(), "anomalies": anomaly_rows,
+                  "score_distribution": score_distribution, "model_comparison": model_comparison,
                   "notice": "Skor tinggi menandai pola jarang, bukan bukti kejadian berbahaya. Alasan menunjukkan fitur yang paling jauh dari median batch; ini penjelasan statistik, bukan kontribusi resmi model."}
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")

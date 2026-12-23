@@ -38,7 +38,7 @@ def payload(status: str, alert: tuple[str, str, str, str, str], when: str) -> di
             "runbook": runbook,
             "threshold": threshold,
             "window": "10m" if name == "BatchJobFailed" else "2m" if "Lag" in name else "3m",
-            "notification_channel": "alertmanager-webhook",
+            "notification_channel": "alertmanager-webhook+telegram",
         },
         "startsAt": when,
         "endsAt": None if status == "firing" else when,
@@ -59,7 +59,8 @@ def main() -> None:
             timeline.append({
                 "alert": rule[0], "status": status, "delivered_at": datetime.now(timezone.utc).isoformat(),
                 "severity": rule[1], "owner": rule[2], "threshold": rule[3], "runbook": rule[4],
-                "channel": "alertmanager-webhook",
+                "channel": "alertmanager-webhook+telegram",
+                "telegram": response.json().get("telegram", "n/a"),
             })
     history = read_jsonl(history_path)
     assert len(history) == 6

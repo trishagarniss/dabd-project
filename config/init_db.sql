@@ -107,19 +107,13 @@ CREATE TABLE IF NOT EXISTS ops.lineage (
 
 -- Role separation (F-16): viewer is read-only, operator can write flight/quality data,
 -- admin owns schema and audit access.
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fdp_viewer') THEN
-        CREATE ROLE fdp_viewer LOGIN PASSWORD 'viewer_local_only';
-    END IF;
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fdp_operator') THEN
-        CREATE ROLE fdp_operator LOGIN PASSWORD 'operator_local_only';
-    END IF;
-    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fdp_admin') THEN
-        CREATE ROLE fdp_admin LOGIN PASSWORD 'admin_local_only';
-    END IF;
-END
-$$;
+-- Passwords are injected by config/init_db.sh (psql -v) from environment secrets; none are stored in git.
+SELECT format('CREATE ROLE fdp_viewer LOGIN PASSWORD %L', :'viewer_pw')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fdp_viewer') \gexec
+SELECT format('CREATE ROLE fdp_operator LOGIN PASSWORD %L', :'operator_pw')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fdp_operator') \gexec
+SELECT format('CREATE ROLE fdp_admin LOGIN PASSWORD %L', :'admin_pw')
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fdp_admin') \gexec
 
 GRANT USAGE ON SCHEMA silver, gold, bronze, ops TO fdp_viewer, fdp_operator, fdp_admin;
 GRANT SELECT ON ALL TABLES IN SCHEMA silver, gold, bronze TO fdp_viewer, fdp_operator, fdp_admin;

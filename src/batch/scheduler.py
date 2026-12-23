@@ -9,7 +9,7 @@ import json
 from src.common.config import GOLD_DIR, utcnow_iso
 from src.common.lineage import record_lineage
 from src.common.logging_utils import get_logger
-from src.common.metrics import start_metrics_server, write_snapshot
+from src.common.metrics import measure_job, set_ml_stats, start_metrics_server, write_snapshot
 from src.ml.detect_anomalies import analyze
 
 log = get_logger("batch.scheduler")
@@ -19,7 +19,10 @@ INTERVAL_SEC = max(60, int(os.getenv("FDP_BATCH_INTERVAL_SEC", "86400")))
 def run_once() -> dict:
     """Recompute the Indonesia anomaly batch view from raw stream history."""
     started = utcnow_iso()
-    report = analyze()
+    with measure_job("batch_anomaly") as meta:  # failures feed the BatchJobFailed alert
+        report = analyze()
+        meta["rows"] = int(report.get("transition_count", 0))
+    set_ml_stats(report)
     run_id = f"opensky-batch-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}-{os.getpid()}"
     report["batch_run_id"] = run_id
     report["batch_interval_sec"] = INTERVAL_SEC

@@ -68,13 +68,19 @@ def snapshot_info(dataset_path: Path) -> dict[str, Any]:
 
 
 def write_snapshot(df: pd.DataFrame, dataset_path: Path, keys: list[str] | None = None,
-                   description: str = "") -> dict[str, Any]:
-    """Write a versioned parquet snapshot; optionally merge on business keys (upsert)."""
+                   description: str = "", policy: str = "merge") -> dict[str, Any]:
+    """Write a versioned parquet snapshot.
+
+    policy="merge": upsert on business keys (existing rows are kept unless superseded).
+    policy="replace": the new frame fully replaces the latest snapshot (older versions remain).
+    """
+    if policy not in ("merge", "replace"):
+        raise ValueError(f"unknown write policy: {policy}")
     dataset_path = Path(dataset_path)
     dataset_path.parent.mkdir(parents=True, exist_ok=True)
     df = _normalise(df)
 
-    if keys:
+    if keys and policy == "merge":
         existing = _normalise(read_latest(dataset_path))
         if not existing.empty and all(k in existing.columns for k in keys):
             if "updated_at" in df.columns and "updated_at" in existing.columns:
@@ -112,6 +118,7 @@ def write_snapshot(df: pd.DataFrame, dataset_path: Path, keys: list[str] | None 
         "columns": [str(c) for c in df.columns],
         "written_at": utcnow_iso(),
         "keys": keys or [],
+        "policy": policy,
         "snapshots": sorted(p.name for p in dataset_path.glob("version=*")),
     }
     meta_file = dataset_path.with_suffix(".snapshot.json")
