@@ -164,5 +164,77 @@ def test_anomaly_report_has_baseline_and_drift(tmp_path, monkeypatch):
         pytest.skip("synthetic data below minimum transitions for this configuration")
     assert {"mean", "p95", "p99", "anomaly_ratio"} <= set(first["score_distribution"])
     assert "jaccard" in first["model_comparison"]
+    assert first["split"]["strategy"] == "temporal_chronological_80_20_no_leakage"
+    assert first["split"]["train_count"] + first["split"]["test_count"] == first["transition_count"]
+    assert first["code_version"]
+    assert len(first["experiments"]) == 3
+    test_sizes = {exp["test_metrics"]["test_samples"] for exp in first["experiments"]}
+    assert test_sizes == {first["split"]["test_count"]}
     second = ml.analyze(source, report)
     assert second["score_distribution"]["drift_vs_previous"] is not None
+
+
+def test_transform_backfill_from_bronze_is_idempotent_and_retries(tmp_path, monkeypatch):
+    import src.batch.transform as tf
+    from src.common.storage import snapshot_info
+
+    airports_raw = tmp_path / "bronze_airports"
+    write_snapshot(
+        pd.DataFrame({
+            "ident": ["WIII", "WADD"],
+            "iata_code": ["CGK", "DPS"],
+            "name": ["Soekarno-Hatta", "Ngurah Rai"],
+            "latitude_deg": [-6.1256, -8.7482],
+            "longitude_deg": [106.6558, 115.1672],
+            "elevation_ft": [34.0, 14.0],
+            "iso_country": ["ID", "ID"],
+            "ingest_time": ["2026-12-20T00:00:00+00:00", "2026-12-20T00:00:00+00:00"],
+        }),
+        airports_raw,
+        keys=["ident"],
+    )
+    bronze_jsonl = tmp_path / "flight_events_raw.jsonl"
+    bronze_jsonl.write_text(
+        "\n".join([
+            json.dumps({
+                "event_id": "bf-1", "icao24": "8a0001", "callsign": "GIA101",
+                "origin_country": "Indonesia", "latitude": -6.2, "longitude": 106.8,
+                "baro_altitude": 9500.0, "velocity": 230.0, "vertical_rate": 0.0,
+                "event_time": "2026-12-20T08:00:00+00:00",
+                "ingest_time": "2026-12-20T08:00:05+00:00",
+            }),
+            json.dumps({
+                "event_id": "bf-2", "icao24": "8a0002", "callsign": "LNI202",
+                "origin_country": "Indonesia", "latitude": -7.3, "longitude": 112.7,
+                "baro_altitude": 8800.0, "velocity": 215.0, "vertical_rate": 1.0,
+                "event_time": "2026-12-21T09:00:00+00:00",
+                "ingest_time": "2026-12-21T09:00:04+00:00",
+            }),
+        ]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(tf, "AIRPORTS_RAW", airports_raw)
+    monkeypatch.setattr(tf, "BRONZE_FLIGHTS_JSONL", bronze_jsonl)
+    monkeypatch.setattr(tf, "SILVER_AIRPORTS", tmp_path / "silver_airports")
+    monkeypatch.setattr(tf, "SILVER_FLIGHTS", tmp_path / "silver_flights_empty")
+    monkeypatch.setattr(tf, "GOLD_AIRPORTS", tmp_path / "gold_airports")
+    monkeypatch.setattr(tf, "GOLD_ACTIVE", tmp_path / "gold_active")
+    monkeypatch.setattr(tf, "GOLD_DENSITY", tmp_path / "gold_density")
+
+    r1 = tf.run_transform(policy="merge", backfill_start="2026-12-20", backfill_end="2026-12-20", retry=1)
+    s1 = snapshot_info(tmp_path / "gold_active")
+    r2 = tf.run_transform(policy="merge", backfill_start="2026-12-20", backfill_end="2026-12-20", retry=1)
+    s2 = snapshot_info(tmp_path / "gold_active")
+
+    assert r1["counts"]["gold.active_flights_mart"] == 1
+    assert r1["counts"] == r2["counts"]
+    assert s1["content_sha256"] == s2["content_sha256"]
+
+
+def test_vectorized_geofence_matches_point_geofence():
+    from src.common.config import in_indonesia, in_indonesia_batch
+
+    coords = [(-6.2, 106.8), (-8.74, 115.16), (35.6, 139.6), (-33.8, 151.2)]
+    expected = [in_indonesia(lat, lon) for lat, lon in coords]
+    actual = in_indonesia_batch([c[0] for c in coords], [c[1] for c in coords])
+    assert actual == expected

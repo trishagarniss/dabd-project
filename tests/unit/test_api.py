@@ -20,6 +20,7 @@ GET_ENDPOINTS = [
     "/api/v1/quality/report",
     "/api/v1/lineage/runs",
     "/api/v1/ml/anomalies",
+    "/api/v1/ml/experiments",
     "/api/v1/ml/overview",
     "/api/v1/metrics",
 ]
@@ -145,3 +146,20 @@ def test_audit_log_records_requests(client):
     rows = read_jsonl(AUDIT_LOG)
     assert rows
     assert any(r.get("endpoint") == "/api/v1/flights/active" for r in rows[-25:])
+
+
+def test_invalid_date_input_returns_400(client):
+    bad_single = client.get("/api/v1/flights/by-date?date=2026-99-99", headers=VIEWER)
+    bad_range = client.get("/api/v1/flights/date-range?start=not-a-date&end=2026-12-20", headers=VIEWER)
+    assert bad_single.status_code == 400
+    assert bad_range.status_code == 400
+
+
+def test_ml_experiments_endpoint_exposes_holdout_comparison(client):
+    resp = client.get("/api/v1/ml/experiments", headers=VIEWER)
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["count"] >= 3
+    comp = payload["latest_comparison"]
+    assert comp["split"]["strategy"] == "temporal_chronological_80_20_no_leakage"
+    assert len(comp["experiments"]) == 3

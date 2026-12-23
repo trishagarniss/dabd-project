@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from src.common.config import (
     API_KEYS_FILE, AUDIT_LOG, BRONZE_DIR, EVIDENCE_DIR, GOLD_DIR, REFERENCE_DIR, RUN_ID,
-    in_coverage_bbox, in_indonesia, utcnow_iso,
+    in_coverage_bbox, in_indonesia, in_indonesia_batch, utcnow_iso,
 )
 from src.common.lineage import get_run
 from src.common.logging_utils import get_logger
@@ -35,16 +35,34 @@ app.add_middleware(
 )
 
 ANOMALY_REPORT = GOLD_DIR / "opensky_anomaly_report.json"
+EXPERIMENTS_LOG = GOLD_DIR / "ml_experiments.jsonl"
+EXPERIMENTS_EVIDENCE = EVIDENCE_DIR / "ml_experiments_comparison.json"
+
+_CREDS_CACHE: tuple[int, dict[str, str]] | None = None
+_ACTIVE_MART_CACHE: tuple[int, str, pd.DataFrame] | None = None
+
+
+def _serving_cache_enabled() -> bool:
+    import os
+    return os.getenv("FDP_SERVING_CACHE_ENABLED", "1") != "0"
 
 
 def _credentials() -> dict[str, str]:
-    creds: dict[str, str] = {}
-    for line in API_KEYS_FILE.read_text(encoding="utf-8").splitlines() if API_KEYS_FILE.exists() else []:
-        if "=" in line and not line.strip().startswith("#"):
-            key, value = line.strip().split("=", 1)
-            if key.startswith("FDP_API_KEY_"):
-                creds[key.replace("FDP_API_KEY_", "").lower()] = value.strip().strip('"')
+    global _CREDS_CACHE
     import os
+    mtime = API_KEYS_FILE.stat().st_mtime_ns if API_KEYS_FILE.exists() else -1
+    use_cache = _serving_cache_enabled()
+    if use_cache and _CREDS_CACHE is not None and _CREDS_CACHE[0] == mtime:
+        creds = dict(_CREDS_CACHE[1])
+    else:
+        creds = {}
+        for line in API_KEYS_FILE.read_text(encoding="utf-8").splitlines() if API_KEYS_FILE.exists() else []:
+            if "=" in line and not line.strip().startswith("#"):
+                key, value = line.strip().split("=", 1)
+                if key.startswith("FDP_API_KEY_"):
+                    creds[key.replace("FDP_API_KEY_", "").lower()] = value.strip().strip('"')
+        if use_cache:
+            _CREDS_CACHE = (mtime, dict(creds))
     for role in ("admin", "operator", "viewer"):
         env_value = os.getenv(f"FDP_API_KEY_{role.upper()}")
         if env_value:
@@ -110,7 +128,11 @@ def _load_anomaly_model() -> None:
         with ANOMALY_MODEL_PATH.open("rb") as artifact:
             payload = pickle.load(artifact)
         ANOMALY_MODEL = payload.get("model")
-        ANOMALY_MODEL_META = {k: payload.get(k) for k in ("model_version", "dataset_version", "trained_at")}
+        ANOMALY_MODEL_META = {
+            k: payload.get(k)
+            for k in ("model_version", "code_version", "dataset_version", "train_dataset_version",
+                      "test_dataset_version", "trained_at")
+        }
         ANOMALY_MODEL_META["artifact_mtime"] = modified
     except (OSError, pickle.PickleError, AttributeError, EOFError):
         ANOMALY_MODEL = None
@@ -130,14 +152,30 @@ def health_check() -> dict[str, Any]:
     }
 
 
+def _active_indonesia_flights() -> pd.DataFrame:
+    global _ACTIVE_MART_CACHE
+    import os
+    mart_file = GOLD_DIR / "active_flights_mart.parquet"
+    mtime = mart_file.stat().st_mtime_ns if mart_file.exists() else -1
+    vec_flag = os.getenv("FDP_VECTORIZED_GEOFENCE", "1")
+    if _serving_cache_enabled() and _ACTIVE_MART_CACHE is not None and _ACTIVE_MART_CACHE[:2] == (mtime, vec_flag):
+        return _ACTIVE_MART_CACHE[2]
+    frame = read_latest(GOLD_DIR / "active_flights_mart")
+    if not frame.empty and {"latitude", "longitude"}.issubset(frame.columns):
+        mask = in_indonesia_batch(
+            pd.to_numeric(frame["latitude"], errors="coerce"),
+            pd.to_numeric(frame["longitude"], errors="coerce"),
+        )
+        frame = frame[mask].reset_index(drop=True)
+    if _serving_cache_enabled():
+        _ACTIVE_MART_CACHE = (mtime, vec_flag, frame)
+    return frame
+
+
 @app.get("/api/v1/flights/active", tags=["Serving Marts"])
 def get_active_flights(limit: int = Query(20, ge=1, le=20000),
                        role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
-    frame = read_latest(GOLD_DIR / "active_flights_mart")
-    if not frame.empty and {"latitude", "longitude"}.issubset(frame.columns):
-        frame = frame[
-            frame.apply(lambda row: in_indonesia(row["latitude"], row["longitude"]), axis=1)
-        ].reset_index(drop=True)
+    frame = _active_indonesia_flights()
     return {"grain": "one row per icao24", "freshness": _freshness(frame),
             "count": len(frame), "returned": min(limit, len(frame)),
             "data": frame.head(limit).to_dict("records")}
@@ -417,6 +455,7 @@ def infer_trajectory_anomaly(payload: AnomalyInferenceRequest,
     return {
         "icao24": payload.icao24.lower(), "callsign": payload.callsign,
         "scope": "Indonesia", "model_version": version,
+        "code_version": ANOMALY_MODEL_META.get("code_version"),
         "dataset_version": ANOMALY_MODEL_META.get("dataset_version"),
         "model_trained_at": ANOMALY_MODEL_META.get("trained_at"),
         "inferred_at": utcnow_iso(), "anomaly": prediction == -1,
@@ -426,14 +465,27 @@ def infer_trajectory_anomaly(payload: AnomalyInferenceRequest,
     }
 
 
+@app.get("/api/v1/ml/experiments", tags=["ML Governance"])
+def get_ml_experiments(role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
+    """Return tracked ML experiments compared on the identical temporal hold-out test set (F-11)."""
+    comparison = {}
+    if EXPERIMENTS_EVIDENCE.exists():
+        try:
+            comparison = json.loads(EXPERIMENTS_EVIDENCE.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            comparison = {}
+    history = read_jsonl(EXPERIMENTS_LOG)
+    return {
+        "count": len(history),
+        "latest_comparison": comparison,
+        "history": history[-15:],
+    }
+
+
 @app.get("/api/v1/ml/overview", tags=["ML Governance"])
 def get_ml_overview(role: str = Depends(require_role("viewer"))) -> dict[str, Any]:
     """Serve the stream's latest live view beside the batch view derived from Bronze."""
-    live = read_latest(GOLD_DIR / "active_flights_mart")
-    if not live.empty and {"latitude", "longitude"}.issubset(live.columns):
-        live = live[live.apply(
-            lambda row: in_indonesia(row["latitude"], row["longitude"]), axis=1,
-        )].reset_index(drop=True)
+    live = _active_indonesia_flights()
     try:
         batch = json.loads(ANOMALY_REPORT.read_text(encoding="utf-8")) if ANOMALY_REPORT.exists() else {
             "status": "NOT_RUN", "scope": "Indonesia", "transition_count": 0,

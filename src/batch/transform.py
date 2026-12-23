@@ -11,17 +11,18 @@ import numpy as np
 import pandas as pd
 
 from src.common.config import (
-    BRONZE_DIR, GOLD_DIR, RUN_ID, SILVER_DIR, utcnow_iso,
+    BRONZE_DIR, GOLD_DIR, RUN_ID, SILVER_DIR, in_indonesia, utcnow_iso,
 )
 from src.common.lineage import record_lineage
 from src.common.logging_utils import get_logger
 from src.common.metrics import count_event, measure_job, set_quality
-from src.common.quality import enforce, validate_dataframe
-from src.common.storage import read_latest, write_snapshot
+from src.common.quality import enforce, validate_dataframe, validate_quality_gate
+from src.common.storage import read_latest, snapshot_info, write_snapshot
 
 log = get_logger("batch.transform")
 
 AIRPORTS_RAW = BRONZE_DIR / "airports_raw"
+BRONZE_FLIGHTS_JSONL = BRONZE_DIR / "flight_events_raw.jsonl"
 
 SILVER_AIRPORTS = SILVER_DIR / "airports_clean"
 SILVER_FLIGHTS = SILVER_DIR / "flight_states_clean"
@@ -65,23 +66,73 @@ def _in_window(frame: pd.DataFrame, start: str | None, end: str | None) -> pd.Da
     if start:
         mask &= times >= pd.Timestamp(start, tz="UTC")
     if end:
-        mask &= times <= pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1) \
-            if len(end) <= 10 else times <= pd.Timestamp(end, tz="UTC")
+        end_ts = (pd.Timestamp(end, tz="UTC") + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)
+                  if len(end) <= 10 else pd.Timestamp(end, tz="UTC"))
+        mask &= times <= end_ts
     return frame[mask]
+
+
+def _load_flights_window(backfill_start: str | None, backfill_end: str | None) -> pd.DataFrame:
+    """Load validated flight events; when a backfill range is requested, include matching Bronze archive rows."""
+    silver_df = read_latest(SILVER_FLIGHTS)
+    if not (backfill_start or backfill_end) or not BRONZE_FLIGHTS_JSONL.exists():
+        return _in_window(silver_df, backfill_start, backfill_end)
+
+    start_ts = pd.Timestamp(backfill_start, tz="UTC") if backfill_start else None
+    end_ts = None
+    if backfill_end:
+        end_ts = (pd.Timestamp(backfill_end, tz="UTC") + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)
+                  if len(backfill_end) <= 10 else pd.Timestamp(backfill_end, tz="UTC"))
+
+    bronze_rows: list[dict] = []
+    with BRONZE_FLIGHTS_JSONL.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            raw_time = event.get("event_time")
+            if not raw_time:
+                continue
+            ev_ts = pd.to_datetime(raw_time, utc=True, errors="coerce")
+            if pd.isna(ev_ts):
+                continue
+            if start_ts is not None and ev_ts < start_ts:
+                continue
+            if end_ts is not None and ev_ts > end_ts:
+                continue
+            ok, _ = validate_quality_gate(event)
+            if not ok or not in_indonesia(event.get("latitude"), event.get("longitude")):
+                continue
+            bronze_rows.append(event)
+
+    frames = [f for f in (silver_df, pd.DataFrame(bronze_rows)) if not f.empty]
+    if not frames:
+        return pd.DataFrame()
+    combined = pd.concat(frames, ignore_index=True)
+    if "event_id" in combined.columns:
+        combined = combined.drop_duplicates(subset=["event_id"], keep="last")
+    return _in_window(combined, backfill_start, backfill_end).reset_index(drop=True)
 
 
 def _gold(airports: pd.DataFrame, policy: str = "merge", backfill_start: str | None = None,
           backfill_end: str | None = None) -> dict[str, int]:
-    airport_dim = airports[[
-        "icao_code", "iata_code", "name", "country", "latitude", "longitude", "elevation_ft"
-    ]].copy().drop_duplicates(subset=["icao_code"])
-    airport_dim["updated_at"] = utcnow_iso()
+    airport_cols = ["icao_code", "iata_code", "name", "country", "latitude", "longitude", "elevation_ft"]
+    if "updated_at" in airports.columns:
+        airport_dim = airports[airport_cols + ["updated_at"]].copy().drop_duplicates(subset=["icao_code"])
+    else:
+        airport_dim = airports[airport_cols].copy().drop_duplicates(subset=["icao_code"])
+        airport_dim["updated_at"] = utcnow_iso()
     write_snapshot(airport_dim, GOLD_AIRPORTS, keys=["icao_code"], description="Airport dimension mart",
                    policy=policy)
 
-    flights = _in_window(read_latest(SILVER_FLIGHTS), backfill_start, backfill_end)
+    flights = _load_flights_window(backfill_start, backfill_end)
     if not flights.empty:
         latest = flights.sort_values("event_time").drop_duplicates("icao24", keep="last")
+        event_updated = latest["event_time"].where(latest["event_time"].notna(), latest.get("ingest_time"))
         active = pd.DataFrame({
             "icao24": latest["icao24"],
             "callsign": latest.get("callsign", "UNKNOWN"),
@@ -93,23 +144,30 @@ def _gold(airports: pd.DataFrame, policy: str = "merge", backfill_start: str | N
             "vertical_rate_ms": latest.get("vertical_rate"),
             "flight_phase": "tracked",
             "predicted_delay_min": np.nan,
-            "last_updated": latest["ingest_time"],
+            "last_updated": latest.get("ingest_time", event_updated),
+            "updated_at": event_updated,
         })
+        agg_ts = str(active["updated_at"].dropna().max()) if not active["updated_at"].dropna().empty else utcnow_iso()
         density = active.groupby("origin_country").agg(
             total_active_flights=("icao24", "count"),
             avg_altitude_m=("altitude_m", "mean"),
             avg_velocity_kmh=("velocity_kmh", "mean"),
         ).reset_index()
     else:
+        agg_ts = (str(airport_dim["updated_at"].dropna().max())
+                  if not airport_dim.empty and "updated_at" in airport_dim.columns
+                  else utcnow_iso())
         active = pd.DataFrame(columns=[
             "icao24", "callsign", "origin_country", "latitude", "longitude", "altitude_m",
-            "velocity_kmh", "vertical_rate_ms", "flight_phase", "predicted_delay_min", "last_updated",
+            "velocity_kmh", "vertical_rate_ms", "flight_phase", "predicted_delay_min",
+            "last_updated", "updated_at",
         ])
         density = pd.DataFrame(columns=[
             "origin_country", "total_active_flights", "avg_altitude_m", "avg_velocity_kmh",
         ])
 
-    density["last_aggregated_at"] = utcnow_iso()
+    density["last_aggregated_at"] = agg_ts
+    density["updated_at"] = agg_ts
     write_snapshot(active, GOLD_ACTIVE, keys=["icao24"], description="Current active flights mart",
                    policy=policy)
     write_snapshot(density, GOLD_DENSITY, keys=["origin_country"], description="Airspace density mart",

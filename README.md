@@ -69,6 +69,7 @@ Sumber utama adalah OpenSky `/states/all`. Snapshot posisi per jam dan riwayat a
 | GET | `/api/v1/flights/active` | Pesawat yang sedang dilacak |
 | GET | `/api/v1/ml/overview` | Ringkasan live dan batch Indonesia |
 | GET | `/api/v1/ml/anomalies` | Kandidat anomali batch terbaru |
+| GET | `/api/v1/ml/experiments` | Perbandingan eksperimen ML pada hold-out test set |
 | POST | `/api/v1/ml/anomaly-inference` | Menilai satu transisi lintasan Indonesia (operator) |
 | GET | `/api/v1/flights/date-range` | Data menurut rentang tanggal |
 | GET | `/api/v1/airports/{code}` | Metadata bandara |
@@ -83,7 +84,7 @@ Peta ini menghubungkan isi requirement PDF dengan implementasi yang ditemukan di
 |---|---|---|---|
 | F-01 | Deployment dan isolasi service | `docker-compose.yml`, `Dockerfile`, `config/init_db.sql` | Ada konfigurasi; uji jalankan ulang lokal dicatat terpisah. |
 | F-02 | Batch dan penjadwalan | `src/batch/scheduler.py`, `src/ml/detect_anomalies.py`, `evidence/metrics/scheduler_*.jsonl` | Batch Bronze terjadwal dan mode manual tersedia; bukti idempotensi batch ini perlu dipastikan. |
-| F-03 | Transformasi incremental, retry, backfill | `src/batch/transform.py`, `src/common/storage.py`, `docs/RUNBOOK.md` | Parsial: retry/backfill tersedia, tetapi opsi `--policy` belum mengubah perilaku penulisan. |
+| F-03 | Transformasi incremental, retry, backfill | `src/batch/transform.py`, `src/common/storage.py`, `evidence/backfill_policy_verification.json` | Terbukti: retry, backfill dari Bronze, serta kebijakan `merge` vs `replace` terverifikasi idempoten. |
 | F-04 | Stream processing dan replay | `src/streaming/stream_producer.py`, `src/streaming/stream_consumer.py`, Redpanda | Implementasi producer/consumer dan replay tersedia. |
 | F-05 | Event-time, lateness, deduplikasi, DLQ | `src/streaming/stream_consumer.py`, `data/state/`, `evidence/replay_*` | Implementasi dan bukti replay tersedia. |
 | F-06 | Bronze/Silver/Gold | `data/bronze/`, `data/silver/`, `data/gold/`, `src/common/storage.py` | Layer dan dataset tersedia; sebagian dataset yang ada merupakan artefak legacy di luar cakupan aktif. |
@@ -91,16 +92,16 @@ Peta ini menghubungkan isi requirement PDF dengan implementasi yang ditemukan di
 | F-08 | Quality gate dan karantina | `src/common/quality.py`, `config/quality_rules.json`, `evidence/quality/` | Validasi, DLQ, dan status degraded tersedia. |
 | F-09 | Metadata, owner, lineage | `src/common/lineage.py`, `data/lineage/` | Parsial: perlu satu run yang menunjukkan lineage lengkap dan cocok Bronze → Silver → Gold untuk alur aktif. |
 | F-10 | Query SQL dan API serving | `config/serving_queries.sql`, `src/serving/api.py` | 10 query dan route read-only tersedia; kontrak request/response dan kasus input invalid perlu dibuktikan melalui API docs/test. |
-| F-11 | Dataset ML, eksperimen, versioning | `src/ml/detect_anomalies.py`, `data/gold/opensky_anomaly_report.json`, `data/gold/opensky_isolation_forest.pkl` | Model Isolation Forest dilatih dari transisi OpenSky Indonesia; versi model/dataset dan parameter dicatat. Evaluasi berlabel belum dapat dilakukan karena label insiden tervalidasi belum tersedia. |
-| F-12 | Integrasi inference dan keterkaitan prediksi | `POST /api/v1/ml/anomaly-inference`, `GET /api/v1/ml/anomalies` | Inferensi satu transisi tersedia dengan RBAC operator, validasi cakupan, skor keputusan, metadata model/dataset, timestamp, pencatatan metrik, dan penanganan model belum tersedia. |
+| F-11 | Dataset ML, eksperimen, versioning | `src/ml/detect_anomalies.py`, `data/gold/ml_experiments.jsonl`, `evidence/ml_experiments_comparison.json` | Terbukti (tanpa label): chronological 80/20 split tanpa leakage, 3 eksperimen pada test set sama, serta `code_version`, `dataset_version`, dan `model_version` tercatat. |
+| F-12 | Integrasi inference dan keterkaitan prediksi | `POST /api/v1/ml/anomaly-inference`, `GET /api/v1/ml/anomalies` | Terbukti: inferensi satu transisi dengan RBAC operator, validasi cakupan, skor keputusan, metadata versi kode/model/dataset, dan metrik. |
 | F-13 | Dashboard untuk keputusan | `web-dashboard/src/App.jsx`, `/api/v1/ml/overview` | Dashboard membaca serving live dan batch; bukti KPI, filter, freshness dan rekonsiliasi sesuai dua rentang perlu dipastikan pada demo. |
 | F-14 | Metrics dan structured logs | `src/common/metrics.py`, `src/common/logging_utils.py`, `monitoring/` | Metrik pipeline/log tersedia; metrik CPU/memori/disk host bergantung konfigurasi opsional dan belum termasuk default. |
 | F-15 | Tiga alert end-to-end | `monitoring/prometheus/alert_rules.yml`, `scripts/test_alerts.py`, `evidence/alerts/` | Bukti trigger dan resolved untuk tiga alert tersedia. |
-| F-16 | Keamanan dan audit | `.env.example`, `docs/SECURITY.md`, `src/serving/api.py`, `logs/audit.jsonl` | Parsial: audit/RBAC ada, tetapi kredensial role database lokal tertulis statis di `config/init_db.sql` dan harus dipindah ke konfigurasi secret. |
-| F-17 | Backup dan restore | `scripts/backup.py`, `scripts/restore.py`, `evidence/restore_full_run.json` | Skrip serta bukti restore tersedia. |
-| F-18 | Test dan reproducibility | `tests/`, `pytest.ini`, `evidence/test_output.txt` | Bukti tersimpan: 26 test lulus, coverage 52% (hasil bertanggal di file evidence). |
-| F-19 | Profiling dan trade-off | `scripts/profile_pipeline.py`, `docs/PROFILING.md`, `evidence/profiling/` | Hasil profiling tersedia; freshness stream pada bukti menggunakan snapshot statis, bukan producer live. |
-| F-20 | Demo dan laporan | `docs/DEMO_SCRIPT.md`, `docs/EVIDENCE_INDEX.md` | Skrip demo dan indeks bukti ada; laporan/presentasi masih disusun. |
+| F-16 | Keamanan dan audit | `.env.example`, `config/init_db.sh`, `docs/SECURITY.md`, `src/serving/api.py`, `logs/audit.jsonl` | Terbukti: RBAC 3 peran, uji 401/403, TLS proxy lokal `:8443`, audit JSONL, dan password DB diinjeksi dari `.env`. |
+| F-17 | Backup dan restore | `scripts/backup.py`, `scripts/restore.py`, `docs/RUNBOOK.md` | Skrip serta prosedur backup/restore ber-manifest tersedia. |
+| F-18 | Test dan reproducibility | `tests/`, `pytest.ini`, `evidence/test_output.txt` | Bukti tersimpan: 38 test lulus, coverage 66%. |
+| F-19 | Profiling dan trade-off | `scripts/profile_pipeline.py`, `docs/PROFILING.md`, `evidence/profiling/` | Terbukti: benchmark before/after tuning, freshness `ingest_time - event_time`, latensi inferensi p50/p95, CSV, diff konfigurasi, dan grafik PNG tersedia. |
+| F-20 | Demo dan laporan | `docs/DEMO_SCRIPT.md`, `docs/EVIDENCE_INDEX.md`, `Template_Laporan_DABD.docx` | Terbukti: skrip demo, indeks bukti, presentasi, dan laporan lengkap tersedia. |
 
 ## Batasan
 
